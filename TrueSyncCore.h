@@ -346,6 +346,7 @@ struct Core
         add("bpm %lld\n", std::llround(s.bpm * 100)); add("tighten %lld\n", std::llround(s.tighten * 10000)); add("humanize %lld\n", std::llround(s.humanizeMs * 1000)); add("bar %lld\n", s.beatsPerBar); add("one %lld\n", grid.one); add("length %lld\n", grid.length); add("rate %lld\n", 44100);
         for (const Beat& x : grid.beats) { std::snprintf(b, sizeof b, "b %lld %d\n", std::llround(x.src * 1000), x.kind); o += b; }
         for (const Hit& x : grid.hits) { std::snprintf(b, sizeof b, "h %lld %lld %d\n", std::llround(x.src * 1000), std::llround(x.strength * 1000), x.fix); o += b; }
+        for (double x : grid.guards) add("g %lld\n", std::llround(x * 1000));
         if (grid.valid() && planKey_ == keyFor(grid, s)) { add("offset %lld\n", plan_.startOffset); for (const Splice& x : plan_.splices) { std::snprintf(b, sizeof b, "s %lld %d %d %d\n", x.dst, x.fade, x.from, x.to); o += b; } }
         return o + "end\n";
     }
@@ -361,6 +362,7 @@ struct Core
             for (int j = 0; j < 7; ++j) if (n == nm[j]) v[j] = a;
             if (n == "b" && k >= 3) { const double s = a / 1000.0; if (!g.beats.empty() && s <= g.beats.back().src) return false; g.beats.push_back({ s, (int)clampd((double)b, 0, 2) }); }
             if (n == "h" && k >= 4) g.hits.push_back({ a / 1000.0, (float)(b / 1000.0), c ? 1 : 0 });
+            if (n == "g") { const double s = a / 1000.0; if (!g.guards.empty() && s < g.guards.back()) return false; g.guards.push_back(s); }
             if (n == "offset") { p.startOffset = (int)a; hasPlan = true; }
             if (n == "s" && k >= 5) { if (b < 1 || b > 5000 || (!p.splices.empty() && a < p.splices.back().dst + p.splices.back().fade)) return false; p.splices.push_back({ a, (int)b, (int)c, (int)d }); }
             if (g.beats.size() > 100000 || g.hits.size() > 1000000) return false;
@@ -414,6 +416,7 @@ private:
         if (newGrid) {
             for (Beat& b : an.grid.beats) b.src = quant(b.src);
             for (Hit& h : an.grid.hits) h.src = quant(h.src);
+            for (double& x : an.grid.guards) x = quant(x);
             if (drumIndex == 0 && tracks[0].path == path) remember(); else { undo.clear(); gridName = stemOf(path); Track t; t.path = path; for (size_t i = 0; i < tracks.size(); ++i) if (tracks[i].path == path) { tracks.erase(tracks.begin() + (long)i); break; } if (drumIndex == 0 && !tracks.empty()) tracks[0] = t; else tracks.insert(tracks.begin(), t); drumIndex = 0; selected = 0; }
             grid = an.grid; for (Track& t : tracks) { t.state = kIdle; t.info.clear(); }
             if (grid.valid()) { newBpm = std::floor(stats(grid).avg + 0.5); status = "Check the grid: listen with CLICK, then press APPLY."; } else status = "No steady beat was found in this file.";

@@ -185,6 +185,7 @@ struct Hit { double src; float strength; int fix; };       // fix = rättas helt
 struct Grid
 {
     std::vector<Beat> beats; std::vector<Hit> hits;
+    std::vector<double> guards;  // alla anslag, även flams: där läggs inga skarvar
     int one = 0;                 // ett taktslag som är en etta
     long long length = 0;        // trumspårets längd
     bool valid() const { return beats.size() >= 2; }
@@ -215,7 +216,7 @@ inline double humanOffsetMs(long long k, double depthMs)
 }
 
 // --- Slagen i trumspåret ---
-struct Onsets { std::vector<float> env; double envHop = 256; std::vector<Hit> hits; std::vector<float> low; };
+struct Onsets { std::vector<float> env; double envHop = 256; std::vector<Hit> hits; std::vector<float> low, high; std::vector<double> guards; std::vector<size_t> kick; double kickLag = 0; };
 
 inline Onsets findOnsets(const Audio& a, const Progress& prog)
 {
@@ -227,7 +228,7 @@ inline Onsets findOnsets(const Audio& a, const Progress& prog)
     std::vector<float> win(N); for (int i = 0; i < N; ++i) win[i] = (float)(0.5 - 0.5 * std::cos(2 * kPi * i / N));
     int edge[B + 1]; for (int b = 0; b <= B; ++b) { const double lo = 30, hi = 16000; edge[b] = std::max(b + 1, (int)std::floor(lo * std::pow(hi / lo, (double)b / B) * N / kRate + 0.5)); }
     const int frames = (int)(n / H) + 1;
-    std::vector<float> E((size_t)frames * B), nov(frames, 0.0f), lowE(frames, 0.0f);
+    std::vector<float> E((size_t)frames * B), nov(frames, 0.0f), lowE(frames, 0.0f), highE(frames, 0.0f);
     std::vector<cf> x(N);
     double tot = 0; for (long long i = 0; i < n; ++i) tot += (double)L[i] * L[i] + (double)R[i] * R[i];
     const float eps = (float)(std::max(1e-12, tot / (2.0 * std::max(1LL, n))) * N * 0.004);
@@ -239,7 +240,7 @@ inline Onsets findOnsets(const Audio& a, const Progress& prog)
             float e = 0; const int hi = std::max(edge[b] + 1, edge[b + 1]);
             for (int k = edge[b]; k < hi && k < N / 2; ++k) e += std::norm(x[k]) + std::norm(x[N - k]);
             E[(size_t)f * B + b] = std::log(1.0f + e / (eps * (hi - edge[b]) / 8.0f + 1e-20f));
-            if (b < 6) lowE[f] += e;
+            if (b < 6) lowE[f] += e; else if (b >= 11) highE[f] += e;
         }
         if (prog && (f & 1023) == 0 && !prog(0.6f * f / frames)) return o;
     }
@@ -280,9 +281,57 @@ inline Onsets findOnsets(const Audio& a, const Progress& prog)
         if (at - last < (long long)(0.030 * kRate)) { if (!o.hits.empty() && v > o.hits.back().strength) o.hits.back().strength = v; continue; }
         o.hits.push_back({ (double)std::max(0LL, at), v, 0 }); last = at;
     }
-    o.envHop = 2 * H; o.env.resize(frames / 2); o.low.resize(frames / 2);
-    for (int f = 0; f < frames / 2; ++f) { o.env[f] = std::max(nov[2 * f], 2 * f + 1 < frames ? nov[2 * f + 1] : 0.0f) / mx[2 * f]; o.low[f] = lowE[2 * f]; }
+    o.envHop = 2 * H; o.env.resize(frames / 2); o.low.resize(frames / 2); o.high.resize(frames / 2);
+    for (int f = 0; f < frames / 2; ++f) { o.env[f] = std::max(nov[2 * f], 2 * f + 1 < frames ? nov[2 * f + 1] : 0.0f) / mx[2 * f]; o.low[f] = lowE[2 * f]; o.high[f] = highE[2 * f]; }
     return o;
+}
+
+// --- Kicken: anslag i basen, lägena mätta mot kickens egen genomsnittliga vågform (under 1 ms) ---
+struct LowHit { double src; float strength; };
+inline std::vector<LowHit> findKicks(const Audio& a)
+{
+    const long long n = a.frames(); std::vector<LowHit> out; if (n < 44100) return out;
+    std::vector<float> m((size_t)n), lp; { const std::vector<float>& R = a.right(); for (long long i = 0; i < n; ++i) m[i] = 0.5f * (a.l[i] + R[i]); } lp = m;
+    { // lågpass 150 Hz, fram och tillbaka (ingen tidsförskjutning)
+        const double w = 2 * kPi * 150 / kRate, al = std::sin(w) / (2 * 0.7071), c = std::cos(w), a0 = 1 + al, b0 = (1 - c) / 2 / a0, b1 = (1 - c) / a0, a1 = -2 * c / a0, a2 = (1 - al) / a0;
+        for (int pass = 0; pass < 2; ++pass) { double z1 = 0, z2 = 0; for (long long i = 0; i < n; ++i) { const double x = lp[i], y = b0 * x + z1; z1 = b1 * x - a1 * y + z2; z2 = b0 * x - a2 * y; lp[i] = (float)y; } std::reverse(lp.begin(), lp.end()); }
+    }
+    const int H = 32, W = 22, B = 48; const int f = (int)(n / H); std::vector<double> cs(f + 1, 0.0); for (int i = 0; i < f; ++i) { double e = 0; for (int k = 0; k < H; ++k) e += (double)lp[(size_t)i * H + k] * lp[(size_t)i * H + k]; cs[i + 1] = cs[i] + e; }
+    std::vector<float> F(f, 0.0f), D(f, 0.0f); for (int i = 0; i + W < f; ++i) F[i] = (float)std::sqrt((cs[i + W] - cs[i]) / (W * H));
+    const int blk = 700; std::vector<float> bm(f / blk + 1, 0.0f); float gm = 0; for (int i = 0; i < f; ++i) { bm[i / blk] = std::max(bm[i / blk], F[i]); gm = std::max(gm, F[i]); }
+    if (gm < 1e-4f) return out;
+    auto lmax = [&](int i) { float q = 0.2f * gm; for (int k = i / blk - 2; k <= i / blk + 2; ++k) if (k >= 0 && k < (int)bm.size()) q = std::max(q, bm[k]); return q; };
+    for (int i = B + W; i < f; ++i) { float q = 0; for (int k = i - W - B; k <= i - W; k += 4) q = std::max(q, F[k]); if (F[i] > 1.8f * q && F[i] > 0.22f * lmax(i)) D[i] = F[i] - q; }
+    std::vector<long long> c; std::vector<float> st;
+    for (int i = 1; i + 1 < f; ++i) { if (D[i] <= 0) continue; bool top = true; for (int k = std::max(0, i - 40); k <= std::min(f - 1, i + 40) && top; ++k) if (D[k] > D[i] || (D[k] == D[i] && k < i)) top = false; if (top) { if (!c.empty() && (long long)i * H - c.back() < 3000) continue; c.push_back((long long)i * H); st.push_back(F[i] / lmax(i)); } }
+    if (c.size() < 4) return out;
+    const int P = 660, T = 2400, S = 900, G = 6; auto X = [&](long long i) { return i >= 0 && i < n ? lp[(size_t)i] : 0.0f; };
+    std::vector<size_t> ord(c.size()); for (size_t i = 0; i < ord.size(); ++i) ord[i] = i; std::sort(ord.begin(), ord.end(), [&](size_t x, size_t y) { return st[x] > st[y]; });
+    std::vector<float> t(T); for (int k = 0; k < T; ++k) t[k] = X(c[ord[ord.size() / 4]] - P + k);
+    auto match = [&](long long at, double& best) { best = -1; long long bi = at; double tt = 0; for (int k = 0; k < T; k += G) tt += (double)t[k] * t[k];
+        auto corr = [&](long long o) { double xy = 0, xx = 0; for (int k = 0; k < T; k += G) { const double x = X(o - P + k); xy += x * t[k]; xx += x * x; } return xx > 0 && tt > 0 ? xy / std::sqrt(xx * tt) : -1.0; };
+        for (long long o = at - S; o <= at + S; o += 12) { const double r = corr(o); if (r > best) { best = r; bi = o; } } const long long b0 = bi; for (long long o = b0 - 11; o <= b0 + 11; ++o) { const double r = corr(o); if (r > best) { best = r; bi = o; } } return bi; };
+    const size_t use = std::min((size_t)80, std::max((size_t)4, ord.size() / 2)); std::vector<float> full(T, 0.0f);
+    for (int it = 0; it < 3; ++it) { std::vector<double> sum(T, 0.0), fs(T, 0.0); int cnt = 0; for (size_t i = 0; i < use; ++i) { double r; const long long o = match(c[ord[i]], r); if (r < 0.7) continue; ++cnt; for (int k = 0; k < T; ++k) { sum[k] += X(o - P + k); const long long q = o - P + k; fs[k] += q >= 0 && q < n ? m[(size_t)q] : 0.0f; } } if (cnt < 3) break; for (int k = 0; k < T; ++k) { t[k] = (float)(sum[k] / cnt); full[k] = (float)(fs[k] / cnt); } }
+    auto rise = [&](const std::vector<float>& x, double th) { float pk = 0; for (float v : x) pk = std::max(pk, std::fabs(v)); for (int k = 0; k < T; ++k) if (std::fabs(x[k]) > th * pk) return k; return P; };
+    const int tl = rise(t, 0.25); int lead = tl - rise(full, 0.2); if (lead < 0 || lead > 440) lead = 60;      // anslaget börjar strax före basvågen
+    std::vector<float> seg(T);
+    for (size_t i = 0; i < c.size(); ++i) { double r; const long long o = match(c[i], r); double at; if (r > 0.72) at = (double)(o - P + tl); else { for (int k = 0; k < T; ++k) seg[k] = X(c[i] - P + k); at = (double)(c[i] - P + rise(seg, 0.25)); } at -= lead; if (at >= 0 && (out.empty() || at > out.back().src + 2500)) out.push_back({ at, std::min(1.0f, st[i]) }); }
+    return out;
+}
+
+// Varje slag får ett enda läge: kickens om den finns, annars det som hördes. guards = alla anslag (där får det inte skarvas).
+inline void mergeKicks(Onsets& o, const std::vector<LowHit>& kicks)
+{
+    std::vector<Hit> all; size_t j = 0; std::vector<double> d; for (const Hit& h : o.hits) o.guards.push_back(h.src); for (const LowHit& k : kicks) o.guards.push_back(k.src); std::sort(o.guards.begin(), o.guards.end());
+    for (const LowHit& k : kicks) {
+        while (j < o.hits.size() && o.hits[j].src < k.src - 0.038 * kRate) all.push_back(o.hits[j++]);
+        float s = 0.6f + 0.4f * k.strength; double lead = 0; for (; j < o.hits.size() && o.hits[j].src <= k.src + 0.025 * kRate; ++j) { s = std::max(s, o.hits[j].strength); if (o.hits[j].strength > 0.5f && lead == 0) lead = k.src - o.hits[j].src; }
+        if (lead != 0) d.push_back(lead); all.push_back({ k.src, s, 0 }); o.kick.push_back(all.size() - 1);
+    }
+    while (j < o.hits.size()) all.push_back(o.hits[j++]);
+    o.hits.swap(all); if (d.size() >= 12) { std::sort(d.begin(), d.end()); o.kickLag = d[d.size() / 2]; }
+    for (const LowHit& k : kicks) { const int f = (int)(k.src / o.envHop + 0.5); for (int q = -1; q <= 1; ++q) if (f + q >= 0 && f + q < (int)o.env.size()) o.env[f + q] = std::max(o.env[f + q], (q ? 0.5f : 1.0f) * (0.5f + 0.5f * k.strength)); }
 }
 
 // --- Taktslagen: tempo med autokorrelation, sedan den bästa jämna vägen genom slagen (dynamisk programmering) ---
@@ -353,34 +402,38 @@ inline void fillGrid(Grid& g)
 
 inline Grid gridFromBeats(const Onsets& o, std::vector<double> bt, long long length, int bar)
 {
-    Grid g; g.length = length; g.hits = o.hits;
+    Grid g; g.length = length; g.hits = o.hits; g.guards = o.guards;
+    std::vector<char> isKick(o.hits.size(), 0); for (size_t k : o.kick) isKick[k] = 1;
     if (o.hits.size() < 4 || bt.size() < 4) return g;
     const double first = o.hits.front().src, last = o.hits.back().src;
-    std::vector<double> st;
+    std::vector<double> st; std::vector<char> kb;
     for (double t : bt) {
         const double c = t * o.envHop;
         const double w = 0.055 * kRate; int bi = -1; double bs = 0;
         auto it = std::lower_bound(o.hits.begin(), o.hits.end(), c - w, [](const Hit& h, double v) { return h.src < v; });
         for (; it != o.hits.end() && it->src <= c + w; ++it) { const double d = (it->src - c) / (0.025 * kRate), s = it->strength * std::exp(-0.5 * d * d); if (s > bs) { bs = s; bi = (int)(it - o.hits.begin()); } }
         if (c < first - w || c > last + w) continue;
-        if (bi >= 0 && bs > 0.05 && (g.beats.empty() || o.hits[bi].src > g.beats.back().src + 0.1 * kRate)) { g.beats.push_back({ o.hits[bi].src, kFound }); st.push_back(o.hits[bi].strength); }
-        else { g.beats.push_back({ c, kEstimated }); st.push_back(0); }
+        if (bi >= 0 && bs > 0.05 && (g.beats.empty() || o.hits[bi].src > g.beats.back().src + 0.1 * kRate)) { g.beats.push_back({ o.hits[bi].src, kFound }); st.push_back(o.hits[bi].strength); kb.push_back(isKick[bi]); }
+        else { g.beats.push_back({ c, kEstimated }); st.push_back(0); kb.push_back(0); }
     }
+    // Bär kicken takten? Då läggs virvelslag utan kick lika långt före eller efter griden som när de spelas ihop med kicken
+    { int f = 0, k = 0; for (size_t i = 0; i < kb.size(); ++i) { f += g.beats[i].kind == kFound; k += kb[i]; } if (o.kickLag != 0 && k * 2 > f) for (size_t i = 0; i < kb.size(); ++i) if (g.beats[i].kind == kFound && !kb[i] && st[i] > 0.5) g.beats[i].src += o.kickLag; }
     // Ett svagt slag långt från grannarnas mitt är troligen ett mellanslag: räkna ut läget i stället
     std::vector<Beat>& b = g.beats;
     for (int i = 1; i + 1 < (int)b.size(); ++i) if (b[i].kind == kFound && b[i - 1].kind == kFound && b[i + 1].kind == kFound) {
         const double dev = std::fabs(b[i].src - 0.5 * (b[i - 1].src + b[i + 1].src));
         if (dev > 0.035 * kRate && st[i] < 0.35) b[i].kind = kEstimated;
     }
-    // Ettan: mest bas på 1 (och 3), och hårda slag på 2 och 4
-    std::vector<double> sc(std::max(1, bar), 0.0); std::vector<int> cn(std::max(1, bar), 0);
-    double ml = 1e-20; for (float v : o.low) ml = std::max(ml, (double)v);
+    // Ettan: kicken är ofta starkast på 1 och 3, virveln på 2 och 4 (även när kicken spelar på alla fyra)
+    const int nb = std::max(1, bar); std::vector<double> lo(nb, 0.0), hi(nb, 0.0); std::vector<int> cn(nb, 0);
+    double ml = 1e-20, mh = 1e-20; for (float v : o.low) ml = std::max(ml, (double)v); for (float v : o.high) mh = std::max(mh, (double)v);
     for (int i = 0; i < (int)b.size(); ++i) if (b[i].kind == kFound) {
-        const int f = (int)(b[i].src / o.envHop); double lo = 0; for (int k = f; k < f + 14 && k < (int)o.low.size(); ++k) lo = std::max(lo, (double)o.low[k]);
-        sc[i % bar] += std::log10(lo / ml + 1e-3) + 3; ++cn[i % bar];
+        const int f = (int)(b[i].src / o.envHop); double x = 0, y = 0; for (int k = std::max(0, f - 5); k < f + 14 && k < (int)o.low.size(); ++k) { if (k >= f) x = std::max(x, (double)o.low[k]); y += o.high[k] / 19.0; }
+        lo[i % nb] += std::log10(x / ml + 1e-3) + 3; hi[i % nb] += std::log10(y / mh + 1e-4) + 4; ++cn[i % nb];
     }
+    for (int p = 0; p < nb; ++p) if (cn[p]) { lo[p] /= cn[p]; hi[p] /= cn[p]; }
     int bo = 0; double bv = -1e9;
-    for (int p = 0; p < bar; ++p) { double v = cn[p] ? sc[p] / cn[p] : 0; if (bar == 4) v += 0.6 * (cn[(p + 2) % 4] ? sc[(p + 2) % 4] / cn[(p + 2) % 4] : 0); if (v > bv + 1e-3) { bv = v; bo = p; } }
+    for (int p = 0; p < nb; ++p) { double v = lo[p]; if (nb == 4) v += 0.6 * lo[(p + 2) % 4] + 0.8 * (hi[(p + 1) % 4] + hi[(p + 3) % 4] - 0.95 * hi[p] - hi[(p + 2) % 4]); if (v > bv + 1e-3) { bv = v; bo = p; } }
     g.one = bo;
     fillGrid(g);
     return g;
@@ -406,7 +459,7 @@ inline Grid buildGrid(const Onsets& o, double periodFrames, long long length, in
 }
 inline Analysis analyze(const Audio& a, int bar, const Progress& prog, double hint = 0)
 {
-    Analysis r; r.onsets = findOnsets(a, prog);
+    Analysis r; r.onsets = findOnsets(a, prog); mergeKicks(r.onsets, findKicks(a));
     if (r.onsets.env.size() < 100 || r.onsets.hits.size() < 4) return r;
     bool hinted = false; r.period = estimatePeriod(r.onsets.env, r.onsets.envHop, hint, &hinted);
     std::vector<double> bt;
@@ -507,6 +560,8 @@ inline Plan makePlan(const Grid& g, const Settings& s, const Audio* drums)
     const float* L = drums ? drums->l.data() : nullptr; const float* R = drums ? drums->right().data() : nullptr;
     auto diff = [&](long long i, long long j) { const float a = i >= 0 && i < n ? L[i] : 0, b = j >= 0 && j < n ? L[j] : 0, c = i >= 0 && i < n ? R[i] : 0, d = j >= 0 && j < n ? R[j] : 0; return (a - b) * (a - b) + (c - d) * (c - d); };
     int off = (int)std::floor(A[0].dst - A[0].src + 0.5); p.startOffset = off;
+    // Träffar skarven något anslag (3 ms före till 10 ms efter), i ljudet före eller efter hoppet?
+    auto touches = [&](double x0, double x1) { const auto it = std::lower_bound(g.guards.begin(), g.guards.end(), x0 - 440); return it != g.guards.end() && *it < x1 + 130; };
     const int ms = 44;
     size_t i = 0;
     while (i + 1 < A.size()) {
@@ -526,7 +581,7 @@ inline Plan makePlan(const Grid& g, const Settings& s, const Audio* drums)
             if (hi - lo < F) { lo = a + up + 2 * ms; hi = b - down - ms; F = (int)clampd((double)(hi - lo), 32, F); }
             if (hi - lo < F) { lo = std::max(a, b - down - F); hi = lo + F; }
             long long best = lo + (hi - lo - F) / 2;
-            if (drums) { double bc = 1e30; for (long long c = lo; c + F <= hi; c += 48) { double e = 0; for (int q = 0; q < F; q += 3) { const double w = std::sin(kPi * q / F); e += w * diff(c + q - off, c + q - to); } e *= 1.0 + 0.15 * (double)(hi - F - c) / std::max(1LL, hi - lo); if (e < bc) { bc = e; best = c; } } }
+            if (drums) { double bc = 1e30; for (long long c = lo; c + F <= hi; c += 48) { double e = 0; for (int q = 0; q < F; q += 3) { const double w = std::sin(kPi * q / F); e += w * diff(c + q - off, c + q - to); } e *= 1.0 + 0.15 * (double)(hi - F - c) / std::max(1LL, hi - lo); if (touches((double)(c - std::max(off, to)), (double)(c + F - std::min(off, to)))) e = e * 50 + 1; if (e < bc) { bc = e; best = c; } } }
             p.splices.push_back({ best, F, off, to }); off = to;
         }
         ++i;

@@ -1,0 +1,142 @@
+name: build
+on:
+  push:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "städa = radera gamla körningar utan att bygga, bygg = bygg och städa sedan"
+        type: choice
+        options:
+          - städa
+          - bygg
+        default: städa
+jobs:
+  build:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.mode == 'bygg' }}
+    runs-on: windows-2022
+    env:
+      # Grenar som börjar med "skiss" ritar bara bilderna (sparar Actions-tid): inget VST3, inga tester, inget paket.
+      SKISS: ${{ startsWith(github.ref_name, 'skiss') }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch Steinberg VST 3 SDK (MIT license)
+        if: env.SKISS != 'true'
+        shell: pwsh
+        run: |
+          git clone --depth 1 --branch v3.8.1_build_84 https://github.com/steinbergmedia/vst3sdk.git vst3sdk
+          git -C vst3sdk submodule update --init --depth 1 base pluginterfaces public.sdk cmake
+      - name: Configure (Visual Studio 2022, toolset v143 = Windows 7-kompatibel)
+        if: env.SKISS != 'true'
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -T v143 -DTRUESYNC_VST3_SDK="${{ github.workspace }}/vst3sdk"
+      - name: Configure (skiss, bara RenderGui)
+        if: env.SKISS == 'true'
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -T v143
+      - name: Build (VST2 + VST3; Steinbergs validator körs på VST3-versionen)
+        if: env.SKISS != 'true'
+        run: cmake --build build --config Release
+      - name: Build (skiss, bara RenderGui)
+        if: env.SKISS == 'true'
+        run: cmake --build build --config Release --target RenderGui
+      - name: Test
+        if: env.SKISS != 'true'
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Check Windows 7 compatibility (no newer system DLLs or functions)
+        if: env.SKISS != 'true'
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $dumpbin = Get-ChildItem -Path "$vs\VC\Tools\MSVC" -Recurse -Filter dumpbin.exe | Where-Object { $_.FullName -like "*Hostx64\x64*" } | Select-Object -First 1
+          $files = @("build\Release\TrueSync.dll", "build\VST3\Release\TrueSync.vst3\Contents\x86_64-win\TrueSync.vst3")
+          foreach ($f in $files) {
+            Write-Host "== $f"
+            $deps = & $dumpbin.FullName /dependents $f
+            $deps
+            if ($deps -match "api-ms-win|VCRUNTIME|MSVCP|ucrtbase") { throw "$f needs DLLs that Windows 7 may lack" }
+            $imports = & $dumpbin.FullName /imports $f
+            if ($imports -match "GetSystemTimePreciseAsFileTime|CreateFile2|GetCurrentThreadStackLimits|PathCch|SetThreadDescription|WaitOnAddress|WakeByAddress|GetOverlappedResultEx") {
+              throw "$f uses Windows functions that Windows 7 lacks"
+            }
+          }
+      - name: Package
+        if: env.SKISS != 'true'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item build\Release\TrueSync.dll dist\
+          Copy-Item -Recurse build\VST3\Release\TrueSync.vst3 dist\
+          Copy-Item LICENSE-VST3-SDK.txt dist\
+          Copy-Item LICENSE-Selawik.txt dist\
+          Get-ChildItem -Recurse dist | Select-Object FullName
+      - uses: actions/upload-artifact@v4
+        if: env.SKISS != 'true'
+        continue-on-error: true   # fullt lagringsutrymme ska inte stoppa testbilderna
+        with:
+          name: TrueSync-win64
+          path: dist
+          retention-days: 30
+      - name: Render GUI screenshots
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force shots | Out-Null
+          Push-Location shots
+          & ..\build\Release\RenderGui.exe
+          if ($LASTEXITCODE -ne 0) { throw "RenderGui failed" }
+          foreach ($f in Get-ChildItem *.png) {
+            $b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($f.FullName))
+            Write-Host "IMGBEGIN $($f.Name)"
+            for ($i = 0; $i -lt $b64.Length; $i += 2000) { Write-Host ("IMG " + $b64.Substring($i, [Math]::Min(2000, $b64.Length - $i))) }
+            Write-Host "IMGEND $($f.Name)"
+          }
+          Pop-Location
+      - uses: actions/upload-artifact@v4
+        if: env.SKISS != 'true'
+        continue-on-error: true
+        with:
+          name: TrueSync-screenshots
+          path: shots
+          retention-days: 30
+
+  cleanup:
+    needs: build
+    if: ${{ !cancelled() && !startsWith(github.ref_name, 'skiss') && (needs.build.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'städa')) }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Rensa gamla Actions-körningar och filer (behåll de 3 senaste lyckade byggena)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          R: ${{ github.repository }}
+          CUR: ${{ github.run_id }}
+          BUILD_RESULT: ${{ needs.build.result }}
+        run: |
+          set -uo pipefail
+          WF=build.yml
+          KEEP="$CUR"
+          N=0
+          # Om bygget i denna körning lyckades räknas det som ett av de tre.
+          if [ "$BUILD_RESULT" = "success" ]; then N=1; fi
+          # Leta upp de senaste lyckade körningarna som har plugin-filer kvar.
+          IDS=$(gh run list --repo "$R" --workflow "$WF" --status success --limit 200 --json databaseId -q '.[].databaseId') || { echo "Kunde inte hämta körningarna, avbryter utan att radera något"; exit 1; }
+          for id in $IDS; do
+            [ "$N" -ge 3 ] && break
+            [ "$id" = "$CUR" ] && continue
+            A=$(gh api "repos/$R/actions/runs/$id/artifacts" -q '[.artifacts[] | select(.expired == false)] | length') || { echo "Kunde inte läsa artefakter, avbryter utan att radera något"; exit 1; }
+            if [ "${A:-0}" -gt 0 ]; then KEEP="$KEEP $id"; N=$((N+1)); fi
+          done
+          echo "Behåller körningar: $KEEP"
+          # Radera alla andra avslutade körningar av denna workflow.
+          gh run list --repo "$R" --workflow "$WF" --status completed --limit 500 --json databaseId -q '.[].databaseId' | while read -r id; do
+            case " $KEEP " in *" $id "*) continue ;; esac
+            echo "Raderar körning $id"
+            gh run delete "$id" --repo "$R" || echo "  kunde inte radera $id"
+          done
+          # Radera även filerna (artefakterna) som inte hör till de behållna körningarna.
+          # När en körning raderas blir dess filer annars kvar och tar plats.
+          ARTS=$(gh api --paginate "repos/$R/actions/artifacts?per_page=100" -q '.artifacts[] | "\(.id) \(.workflow_run.id)"') || { echo "Kunde inte hämta artefakterna, hoppar över filstädningen"; exit 0; }
+          echo "$ARTS" | while read -r aid rid; do
+            [ -z "$aid" ] && continue
+            case " $KEEP " in *" $rid "*) continue ;; esac
+            echo "Raderar artefakt $aid (körning $rid)"
+            gh api -X DELETE "repos/$R/actions/artifacts/$aid" >/dev/null || echo "  kunde inte radera artefakt $aid"
+          done

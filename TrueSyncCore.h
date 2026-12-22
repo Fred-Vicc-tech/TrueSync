@@ -419,7 +419,8 @@ private:
             for (double& x : an.grid.guards) x = quant(x);
             if (drumIndex == 0 && tracks[0].path == path) remember(); else { undo.clear(); gridName = stemOf(path); Track t; t.path = path; for (size_t i = 0; i < tracks.size(); ++i) if (tracks[i].path == path) { tracks.erase(tracks.begin() + (long)i); break; } if (drumIndex == 0 && !tracks.empty()) tracks[0] = t; else tracks.insert(tracks.begin(), t); drumIndex = 0; selected = 0; }
             grid = an.grid; for (Track& t : tracks) { t.state = kIdle; t.info.clear(); }
-            if (grid.valid()) { newBpm = std::floor(stats(grid).avg + 0.5); status = "Check the grid: listen with CLICK, then press APPLY."; } else status = "No steady beat was found in this file.";
+            if (grid.valid()) { newBpm = std::floor(stats(grid).avg * 100 + 0.5) / 100;   // två decimaler, som i Live
+                status = "Check the grid: listen with CLICK, then press APPLY."; } else status = "No steady beat was found in this file.";
         } else status = a->frames() == grid.length ? "Ready." : "The drum track has changed since the grid was made.";
         drums = a; peaks = pk; triedDrums = true; ++revision; if (newGrid) notifyHost.store(true);   // värden får veta det från fönstrets tråd
     }

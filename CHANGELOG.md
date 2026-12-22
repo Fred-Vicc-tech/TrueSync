@@ -1,9 +1,10 @@
 # Ändringar
 
-## v1.0.1 (2026-12-22)
+## v1.0.1 (2026-12-23)
 - Griden följer kicken: egen kickigenkänning som mäter anslaget mot kickens egen vågform. Hi-hat och virvel som börjar
   10-30 ms före kicken drar inte längre taktslaget fel (v1.0 gjorde ett riktigt trumspår ojämnare).
 - Ettan: virveln läggs på 2 och 4 även när kicken spelar på alla fyra slagen.
+- Föreslaget BPM har två decimaler (som i Live) i stället för närmaste heltal.
 - Inga skarvar läggs på flams. Mallar och projekt från v1.0 går att öppna; tryck på AUTO för en ny grid.
 
 ## v1.0 (2026-12-22)

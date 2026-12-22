@@ -18,5 +18,6 @@ int main()
     c->setParam(kParamHumanize, 0.3f); c->setParam(kParamTighten, 0.5f); c->cycleMode(3); c->cycleMode(3); c->applyAll(); c->waitForWork(); c->setParam(kParamSynced, 1); c->selected = 1;
     v.hoverX = 1120; v.hoverY = 471; v.select = -1; ok &= editorRenderPng(c.get(), L"TrueSync_synced.png", v);
     RenderView b; b.backLang = 0; ok &= editorRenderPng(c.get(), L"TrueSync_back_eng.png", b); b.backLang = 1; ok &= editorRenderPng(c.get(), L"TrueSync_back_swe.png", b);
+    for (int i = 0; i < 6; ++i) { removeFile(std::string("demo") + kSlash + nm[i] + ".wav"); removeFile(c->outFolder + kSlash + nm[i] + ".wav"); }   // bara bilderna sparas
     std::printf("render %s\n", ok ? "ok" : "FAILED"); return ok ? 0 : 1;
 }

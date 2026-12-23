@@ -182,9 +182,11 @@ struct Fft
 enum BeatKind { kFound = 0, kEstimated = 1, kUser = 2 };
 struct Beat { double src; int kind; };
 struct Hit { double src; float strength; int fix; };       // fix = rättas helt (klickad)
-// TEMPO: en tempoändring. at = fyra punkter i taktslag räknat från ettan (grid.one), så att de följer musiken när griden ändras.
-// Punkt 1 och 4 ligger på låtens fasta BPM, 2 och 3 på bpm; raka linjer mellan punkterna, som i en BPM-automation.
-struct TempoChange { double at[4]; double bpm; };
+// TEMPO: en tempoändring med fria punkter. at = taktslag räknat från ettan (grid.one), så att punkterna följer musiken när griden ändras.
+// bpm 0 = låtens fasta BPM. Första punkten ligger alltid där. Den sista också, utom när låten ska sluta i ett annat tempo.
+// Raka linjer mellan punkterna, som i en BPM-automation; två punkter på samma ställe ger ett tvärt hopp.
+struct TempoPoint { double at, bpm; };
+struct TempoChange { std::vector<TempoPoint> p; bool open() const { return p.back().bpm > 0; } };
 struct Grid
 {
     std::vector<Beat> beats; std::vector<Hit> hits;
@@ -527,7 +529,7 @@ struct TempoMap
     {
         const double o = g.one - refBeat(g, s); double b = 0, v = base, t = 0;
         auto add = [&](double x, double w) { x = std::max(x, b); t += span(x - b, v, w); b = x; v = w; p.push_back({ b, v, t }); };
-        for (const TempoChange& c : g.tempo) { if (c.at[3] + o <= 0) continue; add(c.at[0] + o, base); add(c.at[1] + o, c.bpm); add(c.at[2] + o, c.bpm); add(c.at[3] + o, base); }
+        for (const TempoChange& c : g.tempo) { if (c.p.back().at + o <= 0 && !c.open()) continue; for (const TempoPoint& q : c.p) add(q.at + o, q.bpm > 0 ? q.bpm : base); }
     }
     double at(double beat) const
     {

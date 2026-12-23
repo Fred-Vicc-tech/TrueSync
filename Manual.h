@@ -5,7 +5,7 @@ enum { kManHead = 0, kManBody = 1, kManNote = 2 };
 enum { kLangEng = 0, kLangSwe = 1 };
 struct ManualPara { int kind; const wchar_t* text; };
 
-enum Tip { kTipNone = 0, kTipLogo, kTipSignal, kTipVersion, kTipBack, kTipLang, kTipInfoBox, kTipGridName, kTipSave, kTipLoad, kTipPlay, kTipOrig, kTipSync, kTipClick, kTipZoom, kTipSong, kTipWave, kTipOne, kTipAdd, kTipDelete, kTipDouble, kTipShift, kTipAuto, kTipUndo, kTipTempo, kTipTempoLine, kTipTempoList, kTipBpm, kTipAverage, kTipTighten, kTipHumanize, kTipBar, kTipStats, kTipDrums, kTipTracks, kTipApply, kTipFolder, kTipRow, kTipMode, kTipRemove, kTipCount };
+enum Tip { kTipNone = 0, kTipLogo, kTipSignal, kTipVersion, kTipBack, kTipLang, kTipInfoBox, kTipGridName, kTipSave, kTipLoad, kTipPlay, kTipOrig, kTipSync, kTipClick, kTipZoom, kTipSong, kTipWave, kTipOne, kTipAdd, kTipDelete, kTipDouble, kTipShift, kTipAuto, kTipUndo, kTipTempo, kTipTempoLine, kTipTempoPoint, kTipBpm, kTipAverage, kTipTighten, kTipHumanize, kTipBar, kTipStats, kTipDrums, kTipTracks, kTipApply, kTipFolder, kTipRow, kTipMode, kTipRemove, kTipCount };
 
 static const wchar_t* const kTips[kTipCount][2] = {
     { L"", L"" },
@@ -13,8 +13,8 @@ static const wchar_t* const kTips[kTipCount][2] = {
       L"Klicka på loggan för att öppna eller stänga manualen." },
     { L"Cyan = sound is passing through. Red = the output goes above 0 dB.",
       L"Cyan = ljud går igenom. Rött = ljudet ut går över 0 dB." },
-    { L"TrueSync v1.1 by 2F Productions.",
-      L"TrueSync v1.1 av 2F Productions." },
+    { L"TrueSync v1.2 by 2F Productions.",
+      L"TrueSync v1.2 av 2F Productions." },
     { L"BACK: return to the controls.",
       L"BACK: tillbaka till reglagen." },
     { L"Language for the manual and the info box.",
@@ -57,10 +57,10 @@ static const wchar_t* const kTips[kTipCount][2] = {
       L"UNDO: ångrar den senaste ändringen av griden." },
     { L"TEMPO: adds a tempo change at the selected beat. All tracks follow it. Without it the song keeps one steady BPM.",
       L"TEMPO: lägger in en tempoändring vid det valda taktslaget. Alla spår följer den. Utan den har låten ett enda fast BPM." },
-    { L"Up/down = BPM in steps of 0.2 (SHIFT = 0.01). Sideways = 1/8 (ALT = free). The dashed line is the BPM of the song.",
-      L"Upp/ner = BPM i steg om 0,2 (SHIFT = 0,01). I sidled = 1/8 (ALT = fritt). Den streckade linjen är låtens BPM." },
-    { L"Bar.beat.sixteenth and BPM of the four points. Draw the same points with straight lines in the tempo automation.",
-      L"Takt.slag.16-del och BPM för de fyra punkterna. Rita samma punkter med raka linjer i tempoautomationen." },
+    { L"Double-click = new point here. Drag up or down = moves both points beside it. The dashed line is the BPM of the song.",
+      L"Dubbelklick = ny punkt här. Dra upp eller ner = flyttar punkterna på båda sidor. Den streckade linjen är låtens BPM." },
+    { L"Drag up/down = BPM in steps of 0.2 (SHIFT = 0.01), sideways = 1/8 (ALT = free). Double-click = removes the point.",
+      L"Dra upp/ner = BPM i steg om 0,2 (SHIFT = 0,01), i sidled = 1/8 (ALT = fritt). Dubbelklick = tar bort punkten." },
     { L"BPM: the steady tempo of the new files. Whole numbers; SHIFT = hundredths. Double-click = nearest whole BPM.",
       L"BPM: det fasta tempot i de nya filerna. Hela tal; SHIFT = hundradelar. Dubbelklick = närmaste hela BPM." },
     { L"AVERAGE: the average tempo of the drum track, with two decimals. Changes the sound the least.",
@@ -112,9 +112,10 @@ static const ManualPara kManual[] = {
     { kManHead, L"BPM" },
     { kManBody, L"A new grid starts at the average tempo of the drum track with two decimals, which changes the sound the least. AVERAGE brings it back. Drag for whole numbers, hold SHIFT for hundredths, double-click for the nearest whole BPM. The music program must be set to exactly the same number, decimals included." },
     { kManHead, L"TEMPO CHANGES" },
-    { kManBody, L"The song has one steady BPM unless you add a tempo change yourself. Select the beat where it begins and press TEMPO. A line with four points appears in the waveform: the first and the last point are on the BPM of the song (the dashed line), the two in the middle on the new BPM. The tempo moves in straight lines between the points." },
-    { kManBody, L"Drag the line or a middle point up or down to set the BPM. It snaps to steps of 0.2, SHIFT gives 0.01. Drag a point sideways to move it; it snaps to 1/8, ALT moves it freely. Two points at the same place give a sudden change. DELETE removes the selected change, UNDO takes back the latest step." },
-    { kManBody, L"The boxes under the knobs show bar.beat.sixteenth and BPM for the selected change. Draw the same points in the tempo automation of your music program and keep warping off. All tracks follow the line, and it is saved in the grid." },
+    { kManBody, L"The song has one steady BPM unless you add a tempo change yourself. Select the beat where it begins and press TEMPO. A line with four points appears in the waveform. The tempo moves in straight lines between the points, and the dashed line is the BPM of the song." },
+    { kManBody, L"Double-click the line to add a point, double-click a point to remove it. Drag a point up or down to set its BPM. It snaps to steps of 0.2, SHIFT gives 0.01. Drag it sideways to move it; it snaps to 1/8, ALT moves it freely. Drag the line to move the points on both sides of it. Two points at the same place give a sudden change. Point at a point to see its BPM." },
+    { kManBody, L"The first and the last point stay on the BPM of the song. The very last point of the song can also be dragged up or down: then the song ends in that tempo. DELETE removes the whole change, UNDO takes back the latest step." },
+    { kManBody, L"TEMPO POINT under the knobs shows bar.beat.sixteenth and BPM of the point you used last. Draw the same points in the tempo automation of your music program and keep warping off. All tracks follow the line, and it is saved in the grid." },
     { kManBody, L"A faint field with a line at the bottom of the overview is a suggestion: there the drummer clearly played at another tempo for at least four bars. Nothing changes until you press TEMPO while you see that part, or with a beat in it selected." },
     { kManHead, L"HUMANIZE" },
     { kManBody, L"At 0 the beats are exact. When you turn it up they drift around the grid by up to the number of ms shown, the way the timing of a real musician does (Hennig et al., 2011, PLoS ONE). The drift is the same as in TrueStep, the same for every track, and the same every time. It never adds up, so the song keeps its BPM." },
@@ -150,9 +151,10 @@ static const ManualPara kManualSv[] = {
     { kManHead, L"BPM" },
     { kManBody, L"En ny grid börjar på trumspårets medeltempo med två decimaler, som ändrar ljudet minst. AVERAGE tar tillbaka det. Dra för hela tal, håll SHIFT för hundradelar, dubbelklicka för närmaste hela BPM. Musikprogrammet måste stå på exakt samma tal, även decimalerna." },
     { kManHead, L"TEMPOÄNDRINGAR" },
-    { kManBody, L"Låten har ett enda fast BPM om du inte själv lägger in en tempoändring. Välj taktslaget där den ska börja och tryck på TEMPO. En linje med fyra punkter visas i vågformen: den första och sista punkten ligger på låtens BPM (den streckade linjen), de två i mitten på det nya. Tempot går i raka linjer mellan punkterna." },
-    { kManBody, L"Dra linjen eller en av punkterna i mitten upp eller ner för att ställa BPM. Den snäpper i steg om 0,2, SHIFT ger 0,01. Dra en punkt i sidled för att flytta den; den snäpper på 1/8, med ALT går den fritt. Två punkter på samma ställe ger en tvär ändring. DELETE tar bort den valda ändringen, UNDO ångrar det senaste steget." },
-    { kManBody, L"Rutorna under rattarna visar takt.slag.16-del och BPM för den valda ändringen. Rita samma punkter i musikprogrammets tempoautomation och ha Warp avstängt. Alla spår följer linjen, och den sparas i mallen." },
+    { kManBody, L"Låten har ett enda fast BPM om du inte själv lägger in en tempoändring. Välj taktslaget där den ska börja och tryck på TEMPO. En linje med fyra punkter visas i vågformen. Tempot går i raka linjer mellan punkterna, och den streckade linjen är låtens BPM." },
+    { kManBody, L"Dubbelklicka på linjen för att lägga till en punkt, dubbelklicka på en punkt för att ta bort den. Dra en punkt upp eller ner för att ställa dess BPM. Den snäpper i steg om 0,2, SHIFT ger 0,01. Dra den i sidled för att flytta den; den snäpper på 1/8, med ALT går den fritt. Dra i linjen för att flytta punkterna på båda sidor. Två punkter på samma ställe ger en tvär ändring. Peka på en punkt för att se dess BPM." },
+    { kManBody, L"Den första och sista punkten ligger kvar på låtens BPM. Låtens allra sista punkt kan också dras upp eller ner: då slutar låten i det tempot. DELETE tar bort hela ändringen, UNDO ångrar det senaste steget." },
+    { kManBody, L"TEMPO POINT under rattarna visar takt.slag.16-del och BPM för punkten du använde senast. Rita samma punkter i musikprogrammets tempoautomation och ha Warp avstängt. Alla spår följer linjen, och den sparas i mallen." },
     { kManBody, L"Ett svagt fält med en linje längst ner i översikten är ett förslag: där spelade trummisen tydligt i ett annat tempo under minst fyra takter. Inget ändras förrän du trycker på TEMPO när du ser det partiet, eller med ett taktslag i det valt." },
     { kManHead, L"HUMANIZE" },
     { kManBody, L"På 0 är taktslagen exakta. När du vrider upp glider de runt griden, högst så många ms som ratten visar, på samma sätt som tajmingen hos en riktig musiker (Hennig m.fl., 2011, PLoS ONE). Driften är densamma som i TrueStep, lika för alla spår och likadan varje gång. Den samlas aldrig på hög, så låten håller sitt BPM." },

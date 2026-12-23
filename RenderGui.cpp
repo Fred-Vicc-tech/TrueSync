@@ -17,7 +17,7 @@ int main()
       v.hoverX = 262; v.hoverY = 545; v.from = 29 * kRate; v.perPixel = 5 * kRate / 1204; v.select = b; ok &= editorRenderPng(c.get(), L"TrueSync_edit.png", v); }
     c->setParam(kParamHumanize, 0.3f); c->setParam(kParamTighten, 0.5f); c->cycleMode(3); c->cycleMode(3); c->applyAll(); c->waitForWork(); c->setParam(kParamSynced, 1); c->selected = 1;
     v.hoverX = 1120; v.hoverY = 471; v.select = -1; ok &= editorRenderPng(c.get(), L"TrueSync_synced.png", v);
-    c->setParam(kParamSynced, 0); c->setParam(kParamHumanize, 0); c->setParam(kParamTighten, 0); { const double o = refBeat(c->grid, c->settings()) - c->grid.one; const int i = c->addTempo(80 + o, 108 + o, 116.4); RenderView q; q.tempo = i; q.hoverX = 556; q.hoverY = 411; q.from = c->srcOfBeat(c->grid, 75 + o); q.perPixel = 19 * kRate / 1204; ok &= i >= 0 && editorRenderPng(c.get(), L"TrueSync_tempo.png", q); }
+    c->setParam(kParamSynced, 0); c->setParam(kParamHumanize, 0); c->setParam(kParamTighten, 0); { const double o = refBeat(c->grid, c->settings()) - c->grid.one; const int i = c->addTempo(80 + o, 108 + o, 116.4); c->addTempoPoint(i, 1, 94 + o, 114.2); RenderView q; q.tempo = i; q.hoverX = 726; q.hoverY = 334; q.from = c->srcOfBeat(c->grid, 75 + o); q.perPixel = 19 * kRate / 1204; ok &= i >= 0 && editorRenderPng(c.get(), L"TrueSync_tempo.png", q); }
     RenderView b; b.backLang = 0; ok &= editorRenderPng(c.get(), L"TrueSync_back_eng.png", b); b.backLang = 1; ok &= editorRenderPng(c.get(), L"TrueSync_back_swe.png", b);
     for (int i = 0; i < 6; ++i) { removeFile(std::string("demo") + kSlash + nm[i] + ".wav"); removeFile(c->outFolder + kSlash + nm[i] + ".wav"); }   // bara bilderna sparas
     std::printf("render %s\n", ok ? "ok" : "FAILED"); return ok ? 0 : 1;

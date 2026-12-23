@@ -1,5 +1,9 @@
 # Ändringar
 
+## v1.2 (2026-12-23)
+- TEMPO har fria punkter: dubbelklick lägger till eller tar bort, varje punkt har eget BPM som visas när man pekar på den.
+- Låten kan sluta i ett annat tempo. Rutorna under rattarna är borttagna. Projekt och mallar från v1.1 öppnas som förut.
+
 ## v1.1 (2026-12-23)
 - TEMPO: egna tempoändringar med en linje i vågformen (steg om 0,2 BPM och 1/8), punkterna visas som takt.slag.16-del för tempoautomationen.
 - Svaga förslag i översikten där trummisen tydligt bytt tempo i minst fyra takter.

@@ -148,7 +148,7 @@ struct Core
         for (const Beat& b : g.beats) mix(std::llround(b.src * 1000));
         mix(-1);
         for (const Hit& x : g.hits) { mix(std::llround(x.src * 1000)); mix(x.fix); }
-        for (const TempoChange& t : g.tempo) { for (double x : t.at) mix(std::llround(x * 1000)); mix(std::llround(t.bpm * 100)); }
+        for (const TempoChange& t : g.tempo) { mix(-7); for (const TempoPoint& q : t.p) { mix(std::llround(q.at * 1000)); mix(std::llround(q.bpm * 100)); } }
         return h;
     }
     uint64_t key() { std::lock_guard<std::recursive_mutex> q(lock); return keyFor(grid, settings()); }
@@ -171,28 +171,48 @@ struct Core
     void followMusic(const Grid& old)
     {
         if (old.tempo.empty() || !old.valid() || !grid.valid()) return; grid.tempo.clear(); double prev = -1e9;
-        for (const TempoChange& c : old.tempo) { TempoChange n = c; for (int k = 0; k < 4; ++k) n.at[k] = std::floor(beatOfSrc(grid, srcOfBeat(old, c.at[k])) * 2 + 0.5) / 2; n.at[0] = std::max(n.at[0], prev); n.at[1] = std::max(n.at[1], n.at[0]); n.at[2] = std::max(n.at[2], n.at[1] + 0.5); n.at[3] = std::max(n.at[3], n.at[2]); prev = n.at[3]; grid.tempo.push_back(n); }
+        for (const TempoChange& c : old.tempo) { TempoChange n = c; for (TempoPoint& q : n.p) { q.at = std::max(prev, std::floor(beatOfSrc(grid, srcOfBeat(old, q.at)) * 2 + 0.5) / 2); prev = q.at; } grid.tempo.push_back(n); }
     }
     // TEMPO: ny ändring från ett taktslag (från ettan räknat). Övergångarna är en halv takt.
     int addTempo(double from, double to, double bpm)
     {
         std::lock_guard<std::recursive_mutex> q(lock); if (!grid.valid()) return -1; const double half = std::max(0.5, barOf(params[kParamBar].load()) / 2.0), end = (double)grid.beats.size() - 1 - grid.one;
-        size_t i = 0; while (i < grid.tempo.size() && grid.tempo[i].at[0] < from) ++i;
-        if (i > 0 && grid.tempo[i - 1].at[3] > from) return -1;
-        to = std::min(to, end); if (i < grid.tempo.size()) to = std::min(to, grid.tempo[i].at[0]);
+        size_t i = 0; while (i < grid.tempo.size() && grid.tempo[i].p[0].at < from) ++i;
+        if (i > 0 && (grid.tempo[i - 1].p.back().at > from || grid.tempo[i - 1].open())) return -1;
+        to = std::min(to, end); if (i < grid.tempo.size()) to = std::min(to, grid.tempo[i].p[0].at);
         if (from < -grid.one || to - from < 2 * half + 0.5) return -1;
-        remember(); grid.tempo.insert(grid.tempo.begin() + (long)i, TempoChange{ { from, from + half, to - half, to }, limitTempo(bpm) }); changed(); return (int)i;
+        bpm = limitTempo(bpm); remember(); grid.tempo.insert(grid.tempo.begin() + (long)i, TempoChange{ { { from, 0 }, { from + half, bpm }, { to - half, bpm }, { to, 0 } } }); changed(); return (int)i;
     }
     double limitTempo(double v) const { const double b = settings().bpm; return std::floor(clampd(v, std::max(20.0, b * 0.6), b * 1.6) * 100 + 0.5) / 100; }
     void removeTempo(int i) { std::lock_guard<std::recursive_mutex> q(lock); if (i < 0 || i >= (int)grid.tempo.size()) return; remember(); grid.tempo.erase(grid.tempo.begin() + i); changed(); }
-    // Flyttar punkt k i sidled. Punkterna kan inte gå om varandra eller in i nästa ändring. Punkt 1 = punkt 2 ger ett rakt steg.
+    bool tempoOk(int i, int k) const { return i >= 0 && i < (int)grid.tempo.size() && k >= 0 && k < (int)grid.tempo[(size_t)i].p.size(); }
+    // Får punktens BPM ändras? Alla i mitten, och låtens allra sista punkt
+    bool tempoFree(int i, int k) const { return tempoOk(i, k) && k > 0 && (k + 1 < (int)grid.tempo[(size_t)i].p.size() || i + 1 == (int)grid.tempo.size()); }
+    double tempoBpm(int i, int k) const { const double b = grid.tempo[(size_t)i].p[(size_t)k].bpm; return b > 0 ? b : settings().bpm; }
+    // Punkterna kan inte gå om varandra eller in i nästa ändring
     void moveTempoPoint(int i, int k, double at)
     {
-        std::lock_guard<std::recursive_mutex> q(lock); if (i < 0 || i >= (int)grid.tempo.size() || k < 0 || k > 3) return; TempoChange& c = grid.tempo[(size_t)i];
-        const double lo = k == 0 ? (i ? grid.tempo[(size_t)i - 1].at[3] : -(double)grid.one) : (k == 2 ? c.at[1] + 0.5 : c.at[k - 1]), hi = k == 3 ? (i + 1 < (int)grid.tempo.size() ? grid.tempo[(size_t)i + 1].at[0] : (double)grid.beats.size() - 1 - grid.one) : (k == 1 ? c.at[2] - 0.5 : c.at[k + 1]);
-        c.at[k] = quant(clampd(at, lo, std::max(lo, hi))); changed();
+        std::lock_guard<std::recursive_mutex> q(lock); if (!tempoOk(i, k)) return; std::vector<TempoPoint>& p = grid.tempo[(size_t)i].p;
+        const double lo = k ? p[(size_t)k - 1].at : (i ? grid.tempo[(size_t)i - 1].p.back().at : -(double)grid.one), hi = k + 1 < (int)p.size() ? p[(size_t)k + 1].at : (i + 1 < (int)grid.tempo.size() ? grid.tempo[(size_t)i + 1].p[0].at : (double)grid.beats.size() - 1 - grid.one);
+        p[(size_t)k].at = quant(clampd(at, lo, std::max(lo, hi))); changed();
     }
-    void setTempoBpm(int i, double v) { std::lock_guard<std::recursive_mutex> q(lock); if (i < 0 || i >= (int)grid.tempo.size()) return; grid.tempo[(size_t)i].bpm = limitTempo(v); changed(); }
+    void setTempoBpm(int i, int k, double v)
+    {
+        std::lock_guard<std::recursive_mutex> q(lock); if (!tempoFree(i, k)) return; std::vector<TempoPoint>& p = grid.tempo[(size_t)i].p;
+        v = limitTempo(v); p[(size_t)k].bpm = k + 1 == (int)p.size() && std::fabs(v - settings().bpm) < 0.006 ? 0 : v; changed();
+    }
+    // Ny punkt på linjen mellan k och k + 1
+    int addTempoPoint(int i, int k, double at, double bpm)
+    {
+        std::lock_guard<std::recursive_mutex> q(lock); if (!tempoOk(i, k) || !tempoOk(i, k + 1) || grid.tempo[(size_t)i].p.size() >= 200) return -1; std::vector<TempoPoint>& p = grid.tempo[(size_t)i].p;
+        remember(); p.insert(p.begin() + k + 1, TempoPoint{ quant(clampd(at, p[(size_t)k].at, p[(size_t)k + 1].at)), limitTempo(bpm) }); changed(); return k + 1;
+    }
+    // Tar bort en punkt i mitten. Försvinner den sista av dem finns ingen ändring kvar.
+    bool removeTempoPoint(int i, int k)
+    {
+        std::lock_guard<std::recursive_mutex> q(lock); if (!tempoOk(i, k) || k == 0 || k + 1 == (int)grid.tempo[(size_t)i].p.size()) return false; remember();
+        TempoChange& c = grid.tempo[(size_t)i]; c.p.erase(c.p.begin() + k); if (c.p.size() < 3 && !c.open()) grid.tempo.erase(grid.tempo.begin() + i); changed(); return true;
+    }
     std::vector<Suggestion> suggestions; uint64_t suggestKey = 0;
     void updateSuggestions() { std::lock_guard<std::recursive_mutex> q(lock); const int bar = barOf(params[kParamBar].load()); uint64_t k = (uint64_t)bar * 131 + (uint64_t)(grid.one + 100000); for (const Beat& b : grid.beats) k = k * 1099511628211ull + (uint64_t)std::llround(b.src * 1000); if (k != suggestKey) { suggestKey = k; suggestions = suggestTempo(grid, bar); } }
     void undoEdit() { std::lock_guard<std::recursive_mutex> q(lock); if (undo.empty()) return; grid = undo.back(); undo.pop_back(); changed(); }
@@ -231,7 +251,7 @@ struct Core
         if (op == kOpDouble) g.one = grid.one * 2;
         int safe = 0; for (const Beat& x : g.beats) safe += x.kind != kEstimated;
         const double bpm = stats(grid).avg * (op == kOpDouble ? 2 : (op == kOpHalf ? 0.5 : 1)); if (safe < 2 || bpm < 30 || bpm > 400) return;
-        remember(); fillGrid(g); grid = g; followMusic(undo.back()); if (op != kOpShift) for (TempoChange& c : grid.tempo) c.bpm *= op == kOpDouble ? 2 : 0.5; if (op != kOpShift) newBpm = settings().bpm * (op == kOpDouble ? 2 : 0.5); changed();
+        remember(); fillGrid(g); grid = g; followMusic(undo.back()); if (op != kOpShift) for (TempoChange& c : grid.tempo) for (TempoPoint& t : c.p) t.bpm *= op == kOpDouble ? 2 : 0.5; if (op != kOpShift) newBpm = settings().bpm * (op == kOpDouble ? 2 : 0.5); changed();
     }
 
     // --- Arbete i bakgrunden: ett jobb i taget ---
@@ -377,7 +397,7 @@ struct Core
         add("bpm %lld\n", std::llround(s.bpm * 100)); add("tighten %lld\n", std::llround(s.tighten * 10000)); add("humanize %lld\n", std::llround(s.humanizeMs * 1000)); add("bar %lld\n", s.beatsPerBar); add("one %lld\n", grid.one); add("length %lld\n", grid.length); add("rate %lld\n", 44100);
         for (const Beat& x : grid.beats) { std::snprintf(b, sizeof b, "b %lld %d\n", std::llround(x.src * 1000), x.kind); o += b; }
         for (const Hit& x : grid.hits) { std::snprintf(b, sizeof b, "h %lld %lld %d\n", std::llround(x.src * 1000), std::llround(x.strength * 1000), x.fix); o += b; }
-        for (const TempoChange& t : grid.tempo) { std::snprintf(b, sizeof b, "t %lld %lld %lld %lld %lld\n", std::llround(t.at[0] * 1000), std::llround(t.at[1] * 1000), std::llround(t.at[2] * 1000), std::llround(t.at[3] * 1000), std::llround(t.bpm * 100)); o += b; }
+        for (const TempoChange& t : grid.tempo) { o += "p"; for (const TempoPoint& q : t.p) { std::snprintf(b, sizeof b, " %lld %lld", std::llround(q.at * 1000), std::llround(q.bpm * 100)); o += b; } o += "\n"; }
         for (double x : grid.guards) add("g %lld\n", std::llround(x * 1000));
         if (grid.valid() && planKey_ == keyFor(grid, s)) { add("offset %lld\n", plan_.startOffset); for (const Splice& x : plan_.splices) { std::snprintf(b, sizeof b, "s %lld %d %d %d\n", x.dst, x.fade, x.from, x.to); o += b; } }
         return o + "end\n";
@@ -394,9 +414,13 @@ struct Core
             for (int j = 0; j < 7; ++j) if (n == nm[j]) v[j] = a;
             if (n == "b" && k >= 3) { const double s = a / 1000.0; if (!g.beats.empty() && s <= g.beats.back().src) return false; g.beats.push_back({ s, (int)clampd((double)b, 0, 2) }); }
             if (n == "h" && k >= 4) g.hits.push_back({ a / 1000.0, (float)(b / 1000.0), c ? 1 : 0 });
-            if (n == "t") {
-                long long e2 = 0; if (std::sscanf(l.c_str(), "%*s %lld %lld %lld %lld %lld", &a, &b, &c, &d, &e2) != 5 || b < a || c <= b || d < c || e2 < 2000 || e2 > 60000 || (!g.tempo.empty() && a / 1000.0 < g.tempo.back().at[3]) || g.tempo.size() > 1000) return false;
-                g.tempo.push_back(TempoChange{ { a / 1000.0, b / 1000.0, c / 1000.0, d / 1000.0 }, e2 / 100.0 });
+            if (n == "p" || n == "t") {        // p = fria punkter, t = fyra punkter (v1.1)
+                std::vector<long long> x; const char* z = l.c_str() + 1; for (char* e2 = nullptr; ; z = e2) { const long long y = std::strtoll(z, &e2, 10); if (e2 == z) break; x.push_back(y); }
+                if (n == "t") { if (x.size() != 5) return false; x = { x[0], 0, x[1], x[4], x[2], x[4], x[3], 0 }; }
+                TempoChange t2; double prev = g.tempo.empty() ? -1e12 : g.tempo.back().p.back().at; bool ok = x.size() >= 4 && x.size() <= 400 && !(x.size() & 1) && x[1] == 0 && g.tempo.size() < 1000 && (g.tempo.empty() || !g.tempo.back().open());
+                for (size_t j = 0; ok && j < x.size(); j += 2) { const double at = x[j] / 1000.0; ok = at >= prev && (x[j + 1] == 0 ? (j == 0 || j + 2 == x.size()) : (x[j + 1] >= 1000 && x[j + 1] <= 100000)); prev = at; t2.p.push_back({ at, x[j + 1] / 100.0 }); }
+                if (!ok) return false;
+                g.tempo.push_back(t2);
             }
             if (n == "g") { const double s = a / 1000.0; if (!g.guards.empty() && s < g.guards.back()) return false; g.guards.push_back(s); }
             if (n == "offset") { p.startOffset = (int)a; hasPlan = true; }

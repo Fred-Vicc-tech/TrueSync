@@ -5,7 +5,7 @@ enum { kManHead = 0, kManBody = 1, kManNote = 2 };
 enum { kLangEng = 0, kLangSwe = 1 };
 struct ManualPara { int kind; const wchar_t* text; };
 
-enum Tip { kTipNone = 0, kTipLogo, kTipSignal, kTipVersion, kTipBack, kTipLang, kTipInfoBox, kTipGridName, kTipSave, kTipLoad, kTipPlay, kTipOrig, kTipSync, kTipClick, kTipZoom, kTipSong, kTipWave, kTipOne, kTipAdd, kTipDelete, kTipDouble, kTipShift, kTipAuto, kTipUndo, kTipTempo, kTipTempoLine, kTipTempoPoint, kTipBpm, kTipAverage, kTipTighten, kTipHumanize, kTipBar, kTipStats, kTipDrums, kTipTracks, kTipApply, kTipFolder, kTipRow, kTipMode, kTipRemove, kTipCount };
+enum Tip { kTipNone = 0, kTipLogo, kTipSignal, kTipVersion, kTipBack, kTipLang, kTipInfoBox, kTipGridName, kTipSave, kTipLoad, kTipPlay, kTipPlayRow, kTipOrig, kTipSync, kTipClick, kTipZoom, kTipSong, kTipWave, kTipOne, kTipAdd, kTipDelete, kTipDouble, kTipShift, kTipAuto, kTipUndo, kTipTempo, kTipTempoLine, kTipTempoPoint, kTipBpm, kTipAverage, kTipTighten, kTipHumanize, kTipBar, kTipStats, kTipDrums, kTipTracks, kTipApply, kTipFolder, kTipRow, kTipMode, kTipRemove, kTipCount };
 
 static const wchar_t* const kTips[kTipCount][2] = {
     { L"", L"" },
@@ -27,8 +27,10 @@ static const wchar_t* const kTips[kTipCount][2] = {
       L"SAVE: sparar griden som en mall, så att du kan ge fler spår exakt samma rättning senare." },
     { L"LOAD: opens a saved grid. Then add your tracks and press APPLY.",
       L"LOAD: öppnar en sparad mall. Lägg sedan till dina spår och tryck på APPLY." },
-    { L"PLAY: hear the track that is selected in TRACKS. Click in the waveform to choose where to start.",
-      L"PLAY: lyssna på spåret som är valt i TRACKS. Klicka i vågformen för att välja var det börjar." },
+    { L"PLAY: hear the track that is selected in TRACKS. Click in the row with the bar numbers to choose where to start.",
+      L"PLAY: lyssna på spåret som är valt i TRACKS. Klicka i raden med taktnumren för att välja var det börjar." },
+    { L"Click or drag in the row with the bar numbers to move PLAY. It catches on the beats (ALT = free). Double-click = play from here.",
+      L"Klicka eller dra i raden med taktnumren för att flytta PLAY. Den fastnar på taktslagen (ALT = fritt). Dubbelklick = spela härifrån." },
     { L"ORIGINAL: see and hear the track as it was played. The grid is edited here.",
       L"ORIGINAL: se och hör spåret som det spelades. Här redigerar du griden." },
     { L"SYNCED: see and hear the corrected track.",
@@ -102,6 +104,8 @@ static const ManualPara kManual[] = {
     { kManBody, L"6. Set your music program to exactly the same BPM (with the decimals), turn warping off for the new files and place them all at the start of a bar. Each file begins exactly at the start of a bar, so there may be some silence first." },
     { kManHead, L"THE TRACKS MUST BEGIN TOGETHER" },
     { kManBody, L"All tracks must begin at exactly the same place in the song as the drum track, or the correction will be in the wrong place. TrueSync tells you if a track has a different length than the drum track, but it cannot hear if the beginning is different." },
+    { kManHead, L"MOVING PLAY" },
+    { kManBody, L"The white line shows where PLAY is. Click or drag in the row with the bar numbers to move it, also while the song is playing. It catches on the beats, or on the bars when the whole song is shown; hold ALT to place it freely. Double-click to play from there. A click in an empty part of the waveform also moves it." },
     { kManHead, L"CORRECTING THE GRID" },
     { kManBody, L"Cyan lines are beats that were found in the drum track, white lines are beats that you have moved. Grey dashed lines are estimated, for example in a break without drums. Longer triangles at the top mark the first beat of the bar." },
     { kManBody, L"Drag a beat to move it. It catches on hits in the drum track; hold ALT to move freely or SHIFT for fine movement. Double-click to add a beat. Select a beat and press SET 1 if the bars begin in the wrong place, or DELETE to remove it. An added or removed beat moves the counting of all beats after it." },
@@ -141,6 +145,8 @@ static const ManualPara kManualSv[] = {
     { kManBody, L"6. Ställ musikprogrammet på exakt samma BPM (med decimalerna), stäng av Warp för de nya filerna och lägg alla på början av en takt. Varje fil börjar exakt på en taktstart, så det kan vara lite tyst först." },
     { kManHead, L"SPÅREN MÅSTE BÖRJA SAMTIDIGT" },
     { kManBody, L"Alla spår måste börja på exakt samma ställe i låten som trumspåret, annars hamnar rättningen fel. TrueSync säger till om ett spår har en annan längd än trumspåret, men kan inte höra om början skiljer sig." },
+    { kManHead, L"FLYTTA PLAY" },
+    { kManBody, L"Den vita linjen visar var PLAY är. Klicka eller dra i raden med taktnumren för att flytta den, även medan låten spelar. Den fastnar på taktslagen, eller på takterna när hela låten syns; håll ALT för att placera den fritt. Dubbelklicka för att spela därifrån. Ett klick i en tom del av vågformen flyttar den också." },
     { kManHead, L"RÄTTA GRIDEN" },
     { kManBody, L"Cyanfärgade linjer är taktslag som hittats i trumspåret, vita linjer är slag som du har flyttat. Grå streckade linjer är uträknade, till exempel i ett break utan trummor. De större trianglarna upptill visar ettan i varje takt." },
     { kManBody, L"Dra i ett taktslag för att flytta det. Det fastnar på slag i trumspåret; håll ALT för att flytta fritt eller SHIFT för fina rörelser. Dubbelklicka för att lägga till ett slag. Markera ett slag och tryck på SET 1 om takterna börjar på fel ställe, eller DELETE för att ta bort det. Ett tillagt eller borttaget slag flyttar räkningen för alla slag efter det." },

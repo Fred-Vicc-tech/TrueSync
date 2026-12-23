@@ -114,7 +114,7 @@ struct Editor
     // Griden
     double from = 0, perPx = 0; int selBeat = -1; double selSrc = 0; int dragBeat = -1; bool dragMoved = false, pan = false, panOver = false; int panX = 0; double panFrom = 0; int rowTop = 0;
     int selTempo = -1, dragTempo = -1, dragPoint = 0; int dragX0 = 0, dragY0 = 0; double dragBpm0 = 0, dragBpm1 = 0, dragAt0 = 0, dragPpb = 18; bool dragV = false, dragH = false, dragLine = false; int hovTempo = -1, hovPoint = -1, lastPoint = -1;      // TEMPO
-    std::vector<Anchor> map; uint64_t mapKey = 0; bool synced = false; double mapLen = 1; uint64_t clickKey = 0; bool wantPlay = false; bool follow = true;
+    std::vector<Anchor> map; uint64_t mapKey = 0; bool synced = false; double mapLen = 1; uint64_t clickKey = 0; bool wantPlay = false; bool dragPlay = false; double dragPlayAt = 0; bool follow = true;
 };
 
 float pv(const Editor* ed, int i) { return ed->plugin->params[i].load(); }
@@ -531,6 +531,7 @@ double toSrc(const Editor* ed, double d) { return ed->synced ? mapDstToSrc(ed->m
 double toView(const Editor* ed, double s) { return ed->synced ? mapSrcToDst(ed->map, s) : s; }
 float viewX(const Editor* ed, double v) { return kX0 + (float)((v - ed->from) / ed->perPx); }
 double viewAt(const Editor* ed, double x) { return ed->from + (x - kX0) * ed->perPx; }
+double beatPixels(const Editor* ed) { const std::vector<Beat>& b = ed->plugin->grid.beats; return b.size() < 2 ? 0 : (b.back().src - b.front().src) / (double)(b.size() - 1) / ed->perPx; }
 int phaseOf(const Core* p, int i) { const int b = barOf(p->params[kParamBar].load()); return (((i - p->grid.one) % b) + b) % b; }
 // Taktnummer: takt 1 är filens första takt efter rättningen
 int barNumber(const Editor* ed, int i) { const Settings t = ed->plugin->settings(); return (int)std::floor((i - refBeat(ed->plugin->grid, t)) / t.beatsPerBar + 1e-6) + 1; }
@@ -611,7 +612,7 @@ void paintGrid(Editor* ed, Graphics& g, const FontFamily& ff)
         const float bw = std::floor(inner + 8.0f), lx = kX1 - bw; drawBox(g, lx, kGY + 12.0f, bw, 24.0f); float x = std::floor(lx + 10.0f);
         for (int i = 0; i < 4; ++i) { fillSquare(g, x, kGY + 21.0f, cl[i]); drawText(g, nm[i], ff, 10, FontStyleBold, kText, x + 11.0f, kGY + 16.0f, 110.0f, StringAlignmentNear); x += 25.0f + w[i]; }
     }
-    { Crisp k(g); fillPx(g, kGraphBg, kX0, kOY, kVW, kOH); fillPx(g, kGraphBg, kX0, kDY, kVW, kDH); }
+    { Crisp k(g); fillPx(g, kGraphBg, kX0, kOY, kVW, kOH); fillPx(g, kGraphBg, kX0, kDY, kVW, kDH); fillPx(g, Color(255, 26, 29, 33), kX0, kDY, kVW, 16); }
     if (ed->mapLen > 1) {
         const double all = ed->mapLen / kVW;
         { Crisp k(g); drawWave(ed, g, kOY, kOH, 0, all, Color(255, 66, 70, 76)); drawWave(ed, g, kDY + 16.0f, kDH - 32.0f, ed->from, ed->perPx, kTrack);
@@ -708,14 +709,15 @@ bool buttonOn(const Editor* ed, int a)
     case kActTempo: return ed->selTempo >= 0; case kActAverage: return p->grid.valid() && std::fabs(p->settings().bpm - stats(p->grid).avg) < 0.006; case kActApply: return p->busy.load(); default: return false;
     }
 }
+double playView(Editor* ed);
 uint64_t signature(Editor* ed)
 {
     uint64_t h = 1469598103934665603ull; auto mix = [&](uint64_t v) { h = (h ^ v) * 1099511628211ull; h ^= h >> 31; }; auto mf = [&](double d) { uint64_t u; std::memcpy(&u, &d, 8); mix(u); }; Core* p = ed->plugin;
-    for (int i = 0; i < kNumParams; ++i) mf(pv(ed, i)); mix(p->revision); mix((uint64_t)dotState(p)); mix(p->busy.load()); mix((uint64_t)(p->progress.load() * 300)); mix(p->playing.load()); mix(ed->wantPlay); mf(ed->from); mf(ed->perPx); mix((uint64_t)(ed->selBeat + 5)); mix((uint64_t)(ed->selTempo + 5)); mix((uint64_t)(ed->hovTempo + 5)); mix((uint64_t)(ed->hovPoint + 5)); mix((uint64_t)(ed->lastPoint + 5)); mix((uint64_t)(ed->dragTempo + 5)); mix(p->suggestions.size()); mix((uint64_t)ed->tipId); mix((uint64_t)ed->rowTop); mix((uint64_t)p->selected); mix(ed->showBack); mf(ed->scroll);
+    for (int i = 0; i < kNumParams; ++i) mf(pv(ed, i)); mix(p->revision); mix((uint64_t)dotState(p)); mix(p->busy.load()); mix((uint64_t)(p->progress.load() * 300)); mix(p->playing.load()); mix(ed->wantPlay); mix(ed->dragPlay); if (!p->playing.load() || ed->dragPlay) mf(playView(ed)); mf(ed->from); mf(ed->perPx); mix((uint64_t)(ed->selBeat + 5)); mix((uint64_t)(ed->selTempo + 5)); mix((uint64_t)(ed->hovTempo + 5)); mix((uint64_t)(ed->hovPoint + 5)); mix((uint64_t)(ed->lastPoint + 5)); mix((uint64_t)(ed->dragTempo + 5)); mix(p->suggestions.size()); mix((uint64_t)ed->tipId); mix((uint64_t)ed->rowTop); mix((uint64_t)p->selected); mix(ed->showBack); mf(ed->scroll);
     return h;
 }
 
-float playX(Editor* ed) { Core* p = ed->plugin; if (!p->loadedPreview() || p->previewSynced() != ed->synced) return -1; const float x = std::floor(viewX(ed, p->playPos())); return x >= kX0 && x < kX1 ? x : -1; }
+float playX(Editor* ed) { if (ed->mapLen <= 1) return -1; const float x = std::floor(viewX(ed, playView(ed))); return x >= kX0 && x < kX1 ? x : -1; }
 
 void paintFrame(Editor* ed, int width, int height)
 {
@@ -749,7 +751,7 @@ void paint(Editor* ed, HDC hdc, int width, int height)
     const uint64_t s = signature(ed); if (!ed->frame || s != ed->sig || g_rendering) { paintFrame(ed, width, height); ed->sig = signature(ed); }
     Bitmap tmp(width, (INT)kDH, PixelFormat32bppPARGB); const float px = ed->showBack ? -1 : playX(ed); Graphics screen(hdc);
     if (px < 0) { screen.DrawImage(ed->frame.get(), 0, 0, width, height); return; }
-    { Graphics t(&tmp); t.DrawImage(ed->frame.get(), RectF(0, 0, (float)width, kDH), 0, kDY, (float)width, kDH, UnitPixel); SolidBrush w(Color(255, 255, 255, 255)); t.FillRectangle(&w, px, 1.0f, 1.0f, kDH - 2); }
+    { Graphics t(&tmp); t.DrawImage(ed->frame.get(), RectF(0, 0, (float)width, kDH), 0, kDY, (float)width, kDH, UnitPixel); SolidBrush w(Color(255, 255, 255, 255)); t.FillRectangle(&w, px, 1.0f, 1.0f, kDH - 2); t.SetSmoothingMode(SmoothingModeAntiAlias); const PointF h[5] = { PointF(px - 5.5f, 1.0f), PointF(px + 6.5f, 1.0f), PointF(px + 6.5f, 8.0f), PointF(px + 0.5f, 15.0f), PointF(px - 5.5f, 8.0f) }; t.FillPolygon(&w, h, 5); }
     screen.DrawImage(ed->frame.get(), RectF(0, 0, (float)width, kDY), 0, 0, (float)width, kDY, UnitPixel);
     screen.DrawImage(&tmp, RectF(0, kDY, (float)width, kDH), 0, 0, (float)width, kDH, UnitPixel);
     screen.DrawImage(ed->frame.get(), RectF(0, kDY + kDH, (float)width, height - kDY - kDH), 0, kDY + kDH, (float)width, height - kDY - kDH, UnitPixel);
@@ -767,7 +769,7 @@ int tipAt(Editor* ed, int x, int y)
     if (ed->showBack) { if (ed->btnBack.hit(x, y)) return kTipBack; if (ed->langEng.hit(x, y) || ed->langSwe.hit(x, y)) return kTipLang; if (ed->infoBox.hit(x, y)) return kTipInfoBox; return kTipNone; }
     const int b = buttonAt(ed, x, y); if (b >= 0) return ed->buttons[(size_t)b].tip;
     const int k = knobAt(ed, x, y); if (k >= 0) return ed->knobs[(size_t)k].tip;
-    if (y >= kDY && y < kDY + kDH && x >= kX0 && x < kX1) { Lock lk(ed->plugin->lock); int i, j; bool ln; if (ed->plugin->grid.valid() && !ed->map.empty() && tempoAt(ed, x, y, i, j, ln)) return ln ? kTipTempoLine : kTipTempoPoint; }
+    if (y >= kDY && y < kDY + kDH && x >= kX0 && x < kX1) { if (y < kDY + 16) return kTipPlayRow; Lock lk(ed->plugin->lock); int i, j; bool ln; if (ed->plugin->grid.valid() && !ed->map.empty() && tempoAt(ed, x, y, i, j, ln)) return ln ? kTipTempoLine : kTipTempoPoint; }
     for (const auto& a : ed->areas) if (a.r.hit(x, y)) return a.tip;
     { Lock lk(ed->plugin->lock); int col = 0; if (rowAt(ed, x, y, col) >= 0) return col == kColMode ? kTipMode : (col == kColRemove ? kTipRemove : kTipRow); }
     if (x >= kTX && y >= kBY) return kTipTracks;
@@ -799,11 +801,17 @@ void zoomBars(Editor* ed, int bars)
 {
     Lock lk(ed->plugin->lock); updateView(ed); if (!bars) { ed->perPx = 0; ed->from = 0; return; }
     const double bpm = ed->synced || !ed->plugin->grid.valid() ? ed->plugin->settings().bpm : stats(ed->plugin->grid).avg; const double pp = bars * barOf(pv(ed, kParamBar)) * 60 / bpm * kRate / kVW;
-    double c = ed->from + ed->perPx * kVW * 0.5; const double pos = ed->plugin->playPos();
-    if (ed->selBeat >= 0 && ed->selBeat < (int)ed->plugin->grid.beats.size()) c = toView(ed, ed->plugin->grid.beats[(size_t)ed->selBeat].src); else if (pos > 0 && ed->plugin->previewSynced() == ed->synced) c = pos; else if (ed->perPx > ed->mapLen / kVW * 0.98) c = pp * kVW * 0.5;
+    double c = ed->from + ed->perPx * kVW * 0.5; const double pos = playView(ed);
+    if (ed->selBeat >= 0 && ed->selBeat < (int)ed->plugin->grid.beats.size()) c = toView(ed, ed->plugin->grid.beats[(size_t)ed->selBeat].src); else if (pos > 0) c = pos; else if (ed->perPx > ed->mapLen / kVW * 0.98) c = pp * kVW * 0.5;
     ed->perPx = pp; ed->from = c - pp * kVW * 0.5;
 }
-int beatAt(Editor* ed, int x, double tolPx) { const std::vector<Beat>& b = ed->plugin->grid.beats; int bi = -1; double bd = tolPx; for (int i = 0; i < (int)b.size(); ++i) { const double d = std::fabs(viewX(ed, toView(ed, b[(size_t)i].src)) - x); if (d <= bd) { bd = d; bi = i; } } return bi; }
+// Play: läget i det som visas, oavsett om originalet eller det rättade är laddat
+double playView(Editor* ed) { if (ed->dragPlay) return ed->dragPlayAt; Core* p = ed->plugin; const double q = p->playPos(); const bool s = p->previewSynced(); return s == ed->synced || ed->map.empty() ? q : (ed->synced ? mapSrcToDst(ed->map, q) : mapDstToSrc(ed->map, q)); }
+void seekView(Editor* ed, double v) { Core* p = ed->plugin; const bool s = p->previewSynced(); v = clampd(v, 0, ed->mapLen); p->seek(s == ed->synced || ed->map.empty() ? v : (s ? mapSrcToDst(ed->map, v) : mapDstToSrc(ed->map, v))); }
+// Raden med taktnumren: play snäpper på taktslagen (6 px), ALT = fritt
+double playSnap(Editor* ed, int x) { const double v = clampd(viewAt(ed, x), 0, ed->mapLen); if (GetKeyState(VK_MENU) < 0) return v; double bd = 6.5, bv = v; const std::vector<Beat>& b = ed->plugin->grid.beats; const bool dense = beatPixels(ed) < 14; for (int i = 0; i < (int)b.size(); ++i) { if (dense && phaseOf(ed->plugin, i)) continue; const double q = toView(ed, b[(size_t)i].src), d = std::fabs(viewX(ed, q) - x); if (q >= 0 && d < bd) { bd = d; bv = q; } } return bv; }
+int beatAt(Editor* ed, int x, double tolPx) { if (beatPixels(ed) < 12) return -1;   // för tätt för att välja: klicket flyttar play
+    const std::vector<Beat>& b = ed->plugin->grid.beats; int bi = -1; double bd = tolPx; for (int i = 0; i < (int)b.size(); ++i) { const double d = std::fabs(viewX(ed, toView(ed, b[(size_t)i].src)) - x); if (d <= bd) { bd = d; bi = i; } } return bi; }
 int hitAt(Editor* ed, int x, int y)
 {
     if (y < kDY + kDH - 14) return -1; const Grid& g = ed->plugin->grid; int bi = -1; double bd = 6; for (int i = 0; i < (int)g.hits.size(); ++i) { int b; double f, q, ms; const double d = std::fabs(viewX(ed, toView(ed, g.hits[(size_t)i].src)) - x); if (d <= bd && offGrid(g, g.hits[(size_t)i], b, f, q, ms)) { bd = d; bi = i; } } return bi;
@@ -871,7 +879,7 @@ void tick(Editor* ed)
         if (want != p->loadedPreview()) p->preparePreview();
         else { const uint64_t ck = want ^ (p->key() * 31); if (ck != ed->clickKey) { p->updateClicks(); ed->clickKey = ck; } if (ed->wantPlay && !p->busy.load()) { ed->wantPlay = false; p->playing.store(true); } }
     }
-    if (p->playing.load() && ed->dragBeat < 0 && !ed->pan && !ed->showBack && ed->dragTempo < 0 && p->previewSynced() == ed->synced && ed->perPx > 0) { const double q = p->playPos(); if (q < ed->from || q > ed->from + ed->perPx * kVW * 0.97) ed->from = q - ed->perPx * kVW * 0.05; }
+    if (p->playing.load() && ed->dragBeat < 0 && !ed->pan && !ed->showBack && ed->dragTempo < 0 && !ed->dragPlay && !ed->panOver && ed->perPx > 0) { const double q = playView(ed); if (q < ed->from || q > ed->from + ed->perPx * kVW * 0.97) ed->from = q - ed->perPx * kVW * 0.05; }
 }
 
 LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
@@ -894,7 +902,7 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             POINT pt; GetCursorPos(&pt); ScreenToClient(hwnd, &pt); LPCTSTR cur = nullptr; const RectDef wave = { kX0, kDY, kVW - 1, kDH - 1 }; int col = 0;
             if (ed->overLogo(pt.x, pt.y) || (ed->showBack && (ed->btnBack.hit(pt.x, pt.y) || ed->langEng.hit(pt.x, pt.y) || ed->langSwe.hit(pt.x, pt.y) || ed->infoBox.hit(pt.x, pt.y)))) cur = IDC_HAND;
             else if (ed->showBack) break;
-            else if (ed->dragKnob >= 0) cur = IDC_SIZENS; else if (ed->dragBeat >= 0) cur = IDC_SIZEWE; else if (ed->dragTempo >= 0) cur = ed->dragLine ? IDC_SIZENS : (ed->plugin->tempoFree(ed->dragTempo, ed->dragPoint) ? IDC_SIZEALL : IDC_SIZEWE);
+            else if (ed->dragKnob >= 0) cur = IDC_SIZENS; else if (ed->dragPlay || (wave.hit(pt.x, pt.y) && pt.y < kDY + 16)) cur = IDC_HAND; else if (ed->dragBeat >= 0) cur = IDC_SIZEWE; else if (ed->dragTempo >= 0) cur = ed->dragLine ? IDC_SIZENS : (ed->plugin->tempoFree(ed->dragTempo, ed->dragPoint) ? IDC_SIZEALL : IDC_SIZEWE);
             else if (buttonAt(ed, pt.x, pt.y) >= 0) cur = IDC_HAND;
             else if (wave.hit(pt.x, pt.y)) { Lock lk(ed->plugin->lock); if (ed->plugin->grid.valid() && !ed->map.empty()) { int ti, tk; bool ln; if (tempoAt(ed, pt.x, pt.y, ti, tk, ln)) cur = ln ? IDC_SIZENS : (ed->plugin->tempoFree(ti, tk) ? IDC_SIZEALL : IDC_SIZEWE); else if (hitAt(ed, pt.x, pt.y) >= 0) cur = IDC_HAND; else if (!ed->synced && beatAt(ed, pt.x, 5) >= 0) cur = IDC_SIZEWE; } }
             else if (knobAt(ed, pt.x, pt.y) >= 0) cur = IDC_SIZENS;
@@ -918,9 +926,10 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         }
         const int b = buttonAt(ed, x, y); if (b >= 0) { pressButton(ed, ed->buttons[(size_t)b].act); return 0; }
         const RectDef over = { kX0, kOY, kVW - 1, kOH - 1 }, wave = { kX0, kDY, kVW - 1, kDH - 1 };
-        if (over.hit(x, y)) { ed->panOver = true; const double at = (x - kX0) / kVW * ed->mapLen; ed->from = at - ed->perPx * kVW * 0.5; p->seek(at); if (p->previewSynced() != ed->synced) p->seek(at); SetCapture(hwnd); redraw(ed); return 0; }
+        if (over.hit(x, y)) { ed->panOver = true; const double at = (x - kX0) / kVW * ed->mapLen; ed->from = at - ed->perPx * kVW * 0.5; seekView(ed, at); SetCapture(hwnd); redraw(ed); return 0; }
         if (wave.hit(x, y)) {
             Lock lk(p->lock); if (!p->grid.valid() || ed->map.empty()) return 0; const bool busy = p->busy.load();
+            if (y < kDY + 16) { if (dbl) { seekView(ed, playSnap(ed, x)); if (!p->playing.load() && !p->tracks.empty()) ed->wantPlay = true; } else { ed->dragPlayAt = playSnap(ed, x); ed->dragPlay = true; SetCapture(hwnd); } redraw(ed); return 0; }
             int ti = -1, tk = 0; bool ln = false;
             if (tempoAt(ed, x, y, ti, tk, ln)) {
                 selectTempo(ed, ti, tk); if (busy) return 0;
@@ -962,7 +971,8 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         }
         const int mx = (short)LOWORD(lParam), my = (short)HIWORD(lParam); const bool fine = (wParam & MK_SHIFT) != 0; Core* p = ed->plugin;
         if (ed->dragThumb) { const float viewH = kManBottom - kManTop, ms = manualMaxScroll(ed), th = std::max(30.0f, viewH * viewH / std::max(ed->contentH, 1.0f)); if (viewH - th > 1.0f) ed->scroll = ed->dragScroll0 + (my - ed->dragThumbY) * ms / (viewH - th); redraw(ed); return 0; }
-        if (ed->panOver) { const double at = clampd((mx - kX0) / kVW, 0, 1) * ed->mapLen; ed->from = at - ed->perPx * kVW * 0.5; p->seek(at); redraw(ed); return 0; }
+        if (ed->panOver) { const double at = clampd((mx - kX0) / kVW, 0, 1) * ed->mapLen; ed->from = at - ed->perPx * kVW * 0.5; seekView(ed, at); redraw(ed); return 0; }
+        if (ed->dragPlay) { Lock lk(p->lock); ed->dragPlayAt = playSnap(ed, mx); redraw(ed); return 0; }
         if (ed->pan) { if (std::abs(mx - ed->panX) > 3) ed->dragMoved = true; if (ed->dragMoved) ed->from = ed->panFrom - (mx - ed->panX) * ed->perPx; redraw(ed); return 0; }
         if (ed->dragTempo >= 0) {
             const int dx = mx - ed->dragX0, dy = my - ed->dragY0, ti = ed->dragTempo, tk = ed->dragPoint; Lock lk(p->lock); const bool up = p->tempoFree(ti, tk) || (ed->dragLine && p->tempoFree(ti, tk + 1));
@@ -986,9 +996,10 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_LBUTTONUP:
     case WM_CAPTURECHANGED:
         if (ed) {
+            if (ed->dragPlay) { const double at = ed->dragPlayAt; ed->dragPlay = false; seekView(ed, at); if (msg == WM_LBUTTONUP) ReleaseCapture(); }
             const bool any = ed->dragThumb || ed->dragKnob >= 0 || ed->dragBeat >= 0 || ed->dragTempo >= 0 || ed->pan || ed->panOver;
             if (ed->dragKnob >= 0) ed->plugin->hostEndEdit(ed->knobs[(size_t)ed->dragKnob].param);
-            if (ed->pan && !ed->dragMoved && msg == WM_LBUTTONUP) { ed->plugin->seek(viewAt(ed, (short)LOWORD(lParam))); ed->selBeat = ed->selTempo = -1; }    // klick: lyssna härifrån
+            if (ed->pan && !ed->dragMoved && msg == WM_LBUTTONUP) { seekView(ed, viewAt(ed, (short)LOWORD(lParam))); ed->selBeat = ed->selTempo = -1; }    // klick: lyssna härifrån
             ed->dragThumb = ed->pan = ed->panOver = false; ed->dragKnob = ed->dragBeat = ed->dragTempo = -1; if (any && msg == WM_LBUTTONUP) ReleaseCapture(); redraw(ed);
         }
         return 0;

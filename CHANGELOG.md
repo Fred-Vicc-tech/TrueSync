@@ -2,6 +2,7 @@
 
 ## v1.2 (2026-12-23)
 - TEMPO har fria punkter: dubbelklick lägger till eller tar bort, varje punkt har eget BPM som visas när man pekar på den.
+- PLAY flyttas i raden med taktnumren (klicka, dra eller dubbelklicka för att spela därifrån). Klick i vågformen fungerar även när hela låten syns.
 - Låten kan sluta i ett annat tempo. Rutorna under rattarna är borttagna. Projekt och mallar från v1.1 öppnas som förut.
 
 ## v1.1 (2026-12-23)

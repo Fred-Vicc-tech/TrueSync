@@ -336,8 +336,9 @@ struct Core
 
     // --- Lyssna: valt spår, original eller rättat ---
     std::atomic<bool> playing{ false };
-    double playPos() { std::lock_guard<std::mutex> q(playLock_); return pos_; }
-    void seek(double p) { std::lock_guard<std::mutex> q(playLock_); pos_ = std::max(0.0, p); }
+    double playPos() { std::lock_guard<std::mutex> q(playLock_); return seekTo_ >= 0 ? seekTo_ : pos_; }
+    // Läget räknas i originalets tid eller i den rättade tiden, efter det ljud som är laddat. Under spelning tonas ljudet ner i 5 ms före hoppet.
+    void seek(double p) { std::lock_guard<std::mutex> q(playLock_); p = std::max(0.0, p); if (playing.load() && buf_) seekTo_ = p; else { pos_ = p; seekTo_ = -1; } }
     uint64_t wantedPreview() { std::lock_guard<std::recursive_mutex> q(lock); if (selected < 0 || selected >= (int)tracks.size()) return 0; const bool sy = switchOn(params[kParamSynced].load()) && grid.valid(); uint64_t h = sy ? keyFor(grid, settings()) + (uint64_t)tracks[selected].mode + 1 : 77; for (char c : tracks[selected].path) h = (h ^ (unsigned char)c) * 1099511628211ull; return h ? h : 1; }
     uint64_t loadedPreview() const { return previewKey_.load(); }
     bool previewSynced() { std::lock_guard<std::mutex> q(playLock_); return bufSynced_; }
@@ -354,7 +355,7 @@ struct Core
             if (!isDrum) { std::lock_guard<std::recursive_mutex> q(lock); raw_ = a; rawPath_ = t.path; }
             Plan p; if (sy) { p = plan(); const bool sm = t.mode == kModeSmooth || (t.mode == kModeAuto && !isDrum && wantsSmooth(*a, p)); a = sm ? renderSmooth(*a, p, [this](float f) { progress.store(f); return !cancel.load(); }) : renderSplice(*a, p); if (!a) return; }
             std::vector<Anchor> map; bool hadMap = false; { std::lock_guard<std::recursive_mutex> q(lock); if (grid.valid()) { map = sy ? p.anchors : makeAnchors(grid, settings()); hadMap = map.size() > 1; } }
-            AudioPtr old; { std::lock_guard<std::mutex> q(playLock_); old = buf_; if (hadMap && old && bufSynced_ != sy) pos_ = std::max(0.0, sy ? mapSrcToDst(map, pos_) : mapDstToSrc(map, pos_)); buf_ = a; bufSynced_ = sy; }
+            AudioPtr old; { std::lock_guard<std::mutex> q(playLock_); old = buf_; if (seekTo_ >= 0) { pos_ = seekTo_; seekTo_ = -1; } if (hadMap && bufSynced_ != sy) pos_ = std::max(0.0, sy ? mapSrcToDst(map, pos_) : mapDstToSrc(map, pos_)); buf_ = a; bufSynced_ = sy; }
             previewKey_.store(want);
         });
     }
@@ -376,7 +377,8 @@ struct Core
             const std::vector<float>&L = buf_->l, &R = buf_->right(); const long long len = (long long)L.size(); const double step = kRate / sr;
             const bool ck = switchOn(params[kParamClick].load(std::memory_order_relaxed)); size_t c = std::lower_bound(clicks_.begin(), clicks_.end(), pos_, [](const Click& x, double v) { return x.at < v; }) - clicks_.begin();
             for (int i = 0; i < n; ++i) {
-                gain_ = target > gain_ ? std::min(target, gain_ + st) : std::max(target, gain_ - st);
+                const float tg = seekTo_ >= 0 ? 0.0f : target; if (seekTo_ >= 0 && gain_ <= 0) { pos_ = seekTo_; seekTo_ = -1; clickT_ = -1; c = std::lower_bound(clicks_.begin(), clicks_.end(), pos_, [](const Click& x, double v) { return x.at < v; }) - clicks_.begin(); }
+                gain_ = tg > gain_ ? std::min(tg, gain_ + st) : std::max(tg, gain_ - st);
                 if (pos_ >= len) { playing.store(false); pos_ = 0; gain_ = 0; break; }
                 const long long k = (long long)pos_; const float f = (float)(pos_ - k);
                 auto rd = [&](const std::vector<float>& x) { auto X = [&](long long j) { return j >= 0 && j < len ? x[(size_t)j] : 0.0f; }; const float a = X(k - 1), b = X(k), d = X(k + 1), e = X(k + 2); if (f == 0) return b; return b + 0.5f * f * (d - a + f * (2 * a - 5 * b + 4 * d - e + f * (3 * (b - d) + e - a))); };
@@ -486,7 +488,7 @@ private:
     }
 
     std::thread worker_; Plan plan_; uint64_t planKey_ = 0;
-    std::mutex playLock_; AudioPtr buf_; bool bufSynced_ = false; double pos_ = 0; float gain_ = 0; std::vector<Click> clicks_; double clickT_ = -1, clickHz_ = 587;
+    std::mutex playLock_; AudioPtr buf_; bool bufSynced_ = false; double pos_ = 0, seekTo_ = -1; float gain_ = 0; std::vector<Click> clicks_; double clickT_ = -1, clickHz_ = 587;
     AudioPtr raw_; std::string rawPath_; std::atomic<uint64_t> previewKey_{ 0 }; std::atomic<double> sr_{ 44100.0 };
 };
 

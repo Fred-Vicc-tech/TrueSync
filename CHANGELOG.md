@@ -1,5 +1,10 @@
 # Ändringar
 
+## v1.4.1 (2026-12-23)
+- BPM-rutan: det gamla talet är alltid markerat och ersätts när man skriver, även efter dubbelklick. Skrivandet avbryts inte när musen flyttas. Orimliga tal ger ett meddelande.
+- Dubbelklick i BPM-rutorna på tempolinjen: skriv in låtens BPM, eller den valda punktens, med två decimaler.
+- Kurvan snäpper till rak linje inom 6 pixlar, och linjen blir orange när den är rak.
+
 ## v1.4 (2026-12-23)
 - Tempolinjen syns alltid. Dubbelklick på den lägger till en punkt på närmaste 1/8, dubbelklick på en punkt tar bort den. Drar man i linjen mellan två punkter med olika BPM blir den en kurva.
 - Beginning, Last start, PLAY och STOP. Loopraden under taktnumren (hela takter, bara för PLAY).

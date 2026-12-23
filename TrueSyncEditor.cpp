@@ -386,7 +386,7 @@ float manualMaxScroll(const Editor* ed) { return std::max(0.0f, ed->contentH - (
 void paintBack(Editor* ed, Graphics& g, const FontFamily& ff)
 {
     drawPanel(g, 20.0f, 83.0f, kW - 40.0f, 92.0f);
-    drawText(g, L"TrueSync v1.4", ff, 22, FontStyleBold, kText, 38.0f, 92.0f, 400.0f, StringAlignmentNear);
+    drawText(g, L"TrueSync v1.4.1", ff, 22, FontStyleBold, kText, 38.0f, 92.0f, 400.0f, StringAlignmentNear);
     drawText(g, L"Tempo Correction · VST2 / VST3 · Windows 7 and later", ff, 13, FontStyleItalic, kText,
              38.0f, 123.0f, 600.0f, StringAlignmentNear);
     drawText(g, L"Fredrik Frigren | Copyright © 2F Productions 2026 | info@2f.se", ff, 13, FontStyleRegular, kTextDim,
@@ -561,12 +561,17 @@ void tempoPath(const Editor* ed, const TempoScale& sc, int k, std::vector<PointF
         o.push_back(PointF(x1, sc.y(v1)));
     } else o.push_back(PointF(x1, y));
 }
+// Rutorna med BPM: låtens längst till höger, och punktens vid punkten
+RectDef songTag(const Editor* ed, const TempoScale& sc) { return { kX1 - 56.0f, sc.y(ed->plugin->settings().bpm) - 10.0f, 52.0f, 20.0f }; }
+RectDef tagFor(float x, float y) { if (x < kX0 || x > kX1) return { 0, 0, 0, 0 }; return { std::floor(std::max(kX0 + 30.0f, std::min(kX1 - 54.0f, x - 26.0f))), y + 29.0f > kDY + kDH - 16.0f ? y - 29.0f : y + 10.0f, 52.0f, 20.0f }; }
+RectDef pointTag(const Editor* ed, const TempoScale& sc, int k) { return ed->plugin->tempoOk(k) ? tagFor(tempoX(ed, ed->plugin->grid.tempo[(size_t)k].at), sc.y(ed->plugin->tempoBpm(k))) : RectDef{ 0, 0, 0, 0 }; }
+int tagAt(const Editor* ed, int x, int y) { const TempoScale sc = tempoScale(ed); return ed->selTempo > 0 && pointTag(ed, sc, ed->selTempo).hit(x, y) ? 2 : (songTag(ed, sc).hit(x, y) ? 1 : 0); }
 // Vad som ligger under musen: punkt k, eller linjen efter punkt k
 bool tempoAt(const Editor* ed, int x, int y, int& k, bool& line)
 {
     const Core* p = ed->plugin; const std::vector<TempoPoint>& t = p->grid.tempo; if (y < kWY) return false; const TempoScale sc = tempoScale(ed); double bd = 82, ld = 37; bool hit = false; line = false; int lk = -2;
     for (int j = 0; j < (int)t.size(); ++j) { const double dx = tempoX(ed, t[(size_t)j].at) - x, dy = sc.y(p->tempoBpm(j)) - y, d = dx * dx + dy * dy; if (d < bd || (d == bd && j)) { bd = d; k = j; hit = true; } }
-    if (hit) return true;
+    if (hit) return true; if (tagAt(ed, x, y)) return false;
     std::vector<PointF> o; for (int j = -1; j < (int)t.size(); ++j) { o.clear(); tempoPath(ed, sc, j, o); for (size_t i = 1; i < o.size(); ++i) { const double vx = o[i].X - o[i - 1].X, vy = o[i].Y - o[i - 1].Y, n = vx * vx + vy * vy, u = n > 0 ? clampd(((x - o[i - 1].X) * vx + (y - o[i - 1].Y) * vy) / n, 0, 1) : 0, ex = o[i - 1].X + u * vx - x, ey = o[i - 1].Y + u * vy - y; if (ex * ex + ey * ey < ld) { ld = ex * ex + ey * ey; lk = j; } } }
     if (lk > -2) { k = lk; line = true; }
     return lk > -2;
@@ -624,18 +629,17 @@ void paintTempo(Editor* ed, Graphics& g, const FontFamily& ff)
     }
     const bool hotLine = ed->hovLine || (ed->dragTempo >= 0 && ed->dragLine);
     Pen shadow(Color(170, 8, 9, 10), 5.0f), ln(Color(255, 250, 250, 250), 2.0f); ln.SetLineJoin(LineJoinRound); g.DrawLines(&shadow, pt.data(), (INT)pt.size()); g.DrawLines(&ln, pt.data(), (INT)pt.size());
-    if (hotLine) { std::vector<PointF> q; tempoPath(ed, sc, ed->dragTempo >= 0 ? ed->dragTempo : ed->hovTempo, q); Pen c(kCyan, 2.0f); if (q.size() > 1) g.DrawLines(&c, q.data(), (INT)q.size()); }
+    if (hotLine) { std::vector<PointF> q; tempoPath(ed, sc, ed->dragTempo >= 0 ? ed->dragTempo : ed->hovTempo, q); const bool flat = ed->dragBend && ed->dragMoved && p->tempoOk(ed->dragTempo) && t[(size_t)ed->dragTempo].curve == 0; Pen c(flat ? kOrange : kCyan, flat ? 3.0f : 2.0f); if (q.size() > 1) g.DrawLines(&c, q.data(), (INT)q.size()); }
     { Crisp k(g); fillPx(g, Color(225, 12, 13, 15), kX0 + 1.0f, kWY, 26.0f, kDH - 42.0f); }
     for (int v = v0; v <= v1; v += step) if (sc.y(v) > top + 6 && sc.y(v) < bot - 4) { wchar_t w[8]; swprintf(w, 8, L"%d", v); drawText(g, w, ff, 10, FontStyleRegular, n ? kText : kTextDim, kX0 + 3.0f, sc.y(v) - 8.0f, 30.0f, StringAlignmentNear); }
     for (int k = 0; k < n; ++k) { const float x = tempoX(ed, t[(size_t)k].at), y = sc.y(p->tempoBpm(k)); if (x < kX0 - 8 || x > kX1 + 8) continue; const bool hot = k == ed->hovTempo && !ed->hovLine; const float rr = hot ? 5.0f : 4.0f; SolidBrush o(Color(255, 8, 9, 10)), c(hot ? Color(255, 255, 255, 255) : (k == ed->selTempo ? kCyan : Color(255, 200, 205, 210))); g.FillEllipse(&o, x - 6, y - 6, 12.0f, 12.0f); g.FillEllipse(&c, x - rr, y - rr, rr * 2, rr * 2); }
-    auto tag = [&](float x, float y, double v) { wchar_t w[16]; swprintf(w, 16, L"%.2f", v); drawBox(g, x, y, 52.0f, 20.0f); drawText(g, w, ff, 11, FontStyleBold, kCyan, x, y + 2.0f, 52.0f, StringAlignmentCenter); };
-    tag(kX1 - 56.0f, y0 - 10.0f, base);
-    // BPM vid punkten man pekar på eller drar i. Linjen: båda punkterna när de flyttas, vid musen när den böjs
-    auto at = [&](float x, float y, double v) { if (x < kX0 || x > kX1) return; const float ty = y + 29.0f > bot ? y - 29.0f : y + 10.0f; tag(std::floor(std::max(kX0 + 30.0f, std::min(kX1 - 54.0f, x - 26.0f))), ty, v); };
-    auto pointTag = [&](int k) { if (p->tempoOk(k)) at(tempoX(ed, t[(size_t)k].at), sc.y(p->tempoBpm(k)), p->tempoBpm(k)); };
-    if (ed->dragTempo >= 0 && ed->dragLine && ed->dragBend) { const int k = ed->dragTempo; if (lineBends(p, k)) { const double b = t[(size_t)k].at + ed->dragU * (t[(size_t)k + 1].at - t[(size_t)k].at), v = p->lineBpm(k, b); at(tempoX(ed, b), sc.y(v), v); } }
-    else if (ed->dragTempo >= 0) { pointTag(ed->dragTempo); if (ed->dragLine) pointTag(ed->dragTempo + 1); }
-    else if (ed->hovTempo >= 0 && !ed->hovLine) pointTag(ed->hovTempo);
+    auto tag = [&](const RectDef& r, double v) { if (r.w <= 0) return; wchar_t w[16]; swprintf(w, 16, L"%.2f", v); drawBox(g, r.x, r.y, r.w, r.h); drawText(g, w, ff, 11, FontStyleBold, kCyan, r.x, r.y + 2.0f, r.w, StringAlignmentCenter); };
+    tag(songTag(ed, sc), base);
+    // BPM vid den valda punkten och den man pekar på eller drar i. Linjen: båda punkterna när de flyttas, vid musen när den böjs
+    auto point = [&](int k) { if (p->tempoOk(k)) tag(pointTag(ed, sc, k), p->tempoBpm(k)); };
+    if (ed->dragTempo >= 0 && ed->dragLine && ed->dragBend) { const int k = ed->dragTempo; if (lineBends(p, k)) { const double b = t[(size_t)k].at + ed->dragU * (t[(size_t)k + 1].at - t[(size_t)k].at), v = p->lineBpm(k, b); tag(tagFor(tempoX(ed, b), sc.y(v)), v); } }
+    else if (ed->dragTempo >= 0) { point(ed->dragTempo); if (ed->dragLine) point(ed->dragTempo + 1); }
+    else { if (ed->hovTempo >= 0 && !ed->hovLine && ed->hovTempo != ed->selTempo) point(ed->hovTempo); if (ed->selTempo > 0 || (ed->selTempo == 0 && ed->hovTempo == 0 && !ed->hovLine)) point(ed->selTempo); }
 }
 
 void paintGrid(Editor* ed, Graphics& g, const FontFamily& ff)
@@ -774,7 +778,7 @@ void paintFrame(Editor* ed, int width, int height)
         g.DrawString(L"True", -1, &lf, PointF(21.0f, 7.0f), typo, &w); g.DrawString(L"Sync", -1, &lf, PointF(21.0f + a.Width, 7.0f), typo, &cy); ed->logoRight = 27.0f + a.Width + b.Width;
     }
     drawText(g, L"Tempo Correction", ff, 15, FontStyleItalic, kText, 21, 53, 320, StringAlignmentNear);
-    drawText(g, L"TrueSync v1.4", ff, 13, FontStyleRegular, kText, kW - 345.0f, 16, 300, StringAlignmentFar);
+    drawText(g, L"TrueSync v1.4.1", ff, 13, FontStyleRegular, kText, kW - 345.0f, 16, 300, StringAlignmentFar);
     { const int ds = dotState(p); SolidBrush dot(ds == 2 ? Color(255, 235, 60, 50) : (ds == 1 ? kCyan : Color(255, 50, 54, 58))); g.FillEllipse(&dot, kW - 34.0f, 18.0f, 12.0f, 12.0f); }
     if (ed->showBack) paintBack(ed, g, ff);
     else {
@@ -815,7 +819,7 @@ int tipAt(Editor* ed, int x, int y)
     const int b = buttonAt(ed, x, y); if (b >= 0) return ed->buttons[(size_t)b].tip;
     if (bpmBox().hit(x, y)) return kTipBpmType;
     const int k = knobAt(ed, x, y); if (k >= 0) return ed->knobs[(size_t)k].tip;
-    if (y >= kDY && y < kDY + kDH && x >= kX0 && x < kX1) { if (y < kLY) return kTipPlayRow; if (y < kWY) return kTipLoop; Lock lk(ed->plugin->lock); const Core* p = ed->plugin; int k; bool ln; if (p->grid.valid() && !ed->map.empty() && tempoAt(ed, x, y, k, ln)) return ln ? (lineBends(p, k) ? kTipTempoCurve : kTipTempoLine) : (k ? kTipTempoPoint : kTipTempoFirst); }
+    if (y >= kDY && y < kDY + kDH && x >= kX0 && x < kX1) { if (y < kLY) return kTipPlayRow; if (y < kWY) return kTipLoop; Lock lk(ed->plugin->lock); const Core* p = ed->plugin; int k; bool ln; if (p->grid.valid() && !ed->map.empty()) { if (tempoAt(ed, x, y, k, ln)) return ln ? (lineBends(p, k) ? kTipTempoCurve : kTipTempoLine) : (k ? kTipTempoPoint : kTipTempoFirst); if (tagAt(ed, x, y)) return kTipTagType; } }
     for (const auto& a : ed->areas) if (a.r.hit(x, y)) return a.tip;
     { Lock lk(ed->plugin->lock); int col = 0; if (rowAt(ed, x, y, col) >= 0) return col == kColMode ? kTipMode : (col == kColRemove ? kTipRemove : (col == kColSolo ? kTipSolo : (col == kColMute ? kTipMute : kTipRow))); }
     if (x >= kTX && y >= kBY) return kTipTracks;
@@ -921,22 +925,33 @@ void tick(Editor* ed)
     }
 }
 
-// Klick på siffran under BPM: skriv in ett tal. Egen meddelandeslinga, så att värdprogrammet inte tar tangenterna.
-void typeBpm(Editor* ed)
+// Skriv in ett BPM i en ruta. Egen meddelandeslinga, så att värdprogrammet inte tar tangenterna. Det gamla talet är markerat och ersätts när man skriver.
+bool typeNumber(Editor* ed, const RectDef& b, double now, double lo, double hi, double& out)
 {
-    const HWND own = ed->hwnd; const RectDef b = bpmBox(); char t[32]; bpmText(bpmOf(pv(ed, kParamBpm)), t, sizeof t);
-    HWND e = CreateWindowExW(0, L"EDIT", utf8w(t).c_str(), WS_CHILD | WS_VISIBLE | WS_BORDER | ES_CENTER | ES_AUTOHSCROLL, (int)b.x, (int)b.y, (int)b.w, (int)b.h, own, (HMENU)77, g_instance, nullptr); if (!e) return;
+    const HWND own = ed->hwnd; char t[32]; bpmText(now, t, sizeof t);
+    HWND e = CreateWindowExW(0, L"EDIT", utf8w(t).c_str(), WS_CHILD | WS_VISIBLE | WS_BORDER | ES_CENTER | ES_AUTOHSCROLL, (int)b.x, (int)b.y, (int)b.w, (int)b.h, own, (HMENU)77, g_instance, nullptr); if (!e) return false;
     HFONT f = CreateFontW(-13, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI"); SendMessageW(e, WM_SETFONT, (WPARAM)f, TRUE); SendMessageW(e, EM_LIMITTEXT, 8, 0); SetFocus(e); SendMessageW(e, EM_SETSEL, 0, -1);
-    bool done = false, use = true; wchar_t w[32] = {}; MSG m;
+    bool done = false, use = true, down = false; wchar_t w[32] = {}; MSG m; const DWORD t0 = GetTickCount();
     while (!done && IsWindow(e) && GetMessageW(&m, nullptr, 0, 0) > 0) {
         if (m.message == WM_KEYDOWN && (m.wParam == VK_RETURN || m.wParam == VK_ESCAPE || m.wParam == VK_TAB)) { use = m.wParam != VK_ESCAPE; done = true; break; }
-        if ((m.message == WM_LBUTTONDOWN || m.message == WM_RBUTTONDOWN || m.message == WM_NCLBUTTONDOWN) && m.hwnd != e) { GetWindowTextW(e, w, 32); done = true; DestroyWindow(e); e = nullptr; }
+        const bool press = m.message == WM_LBUTTONDOWN || m.message == WM_LBUTTONDBLCLK;
+        if (m.hwnd == e && (press || (m.message == WM_LBUTTONUP && !down))) { if (!press || GetTickCount() - t0 < GetDoubleClickTime()) continue; down = true; }      // resten av ett dubbelklick får inte ta bort markeringen
+        if ((press || m.message == WM_RBUTTONDOWN || m.message == WM_NCLBUTTONDOWN) && m.hwnd != e) { GetWindowTextW(e, w, 32); done = true; DestroyWindow(e); e = nullptr; }
         TranslateMessage(&m); DispatchMessageW(&m); if (e && IsWindow(e) && GetFocus() != e) done = true;
     }
     if (m.message == WM_QUIT) { PostQuitMessage((int)m.wParam); use = false; }
     if (e && IsWindow(e)) { GetWindowTextW(e, w, 32); DestroyWindow(e); } DeleteObject(f);
-    if (!IsWindow(own) || !GetWindowLongPtrW(own, GWLP_USERDATA)) return;       // fönstret stängdes under tiden
-    SetFocus(own); for (wchar_t* c = w; *c; ++c) if (*c == L',') *c = L'.'; double v = 0; if (use && swscanf(w, L"%lf", &v) == 1 && v >= kBpmMin && v <= kBpmMax) setParamOnce(ed, kParamBpm, bpmNorm(v)); redraw(ed);
+    if (!IsWindow(own) || !GetWindowLongPtrW(own, GWLP_USERDATA)) return false;       // fönstret stängdes under tiden
+    SetFocus(own); redraw(ed); if (!use) return false;
+    for (wchar_t* c = w; *c; ++c) if (*c == L',') *c = L'.'; wchar_t* z = w; out = std::floor(std::wcstod(w, &z) * 100 + 0.5) / 100; while (*z == L' ') ++z;
+    if (z != w && !*z && out >= lo && out <= hi) return true;
+    char q[96], a[24], y[24]; bpmText(lo, a, sizeof a); bpmText(hi, y, sizeof y); std::snprintf(q, sizeof q, "Type a BPM from %s to %s, for example 138.50.", a, y); ed->plugin->say(q); return false;
+}
+void typeBpm(Editor* ed, const RectDef& b) { double v = 0; if (typeNumber(ed, b, bpmOf(pv(ed, kParamBpm)), kBpmMin, kBpmMax, v)) setParamOnce(ed, kParamBpm, bpmNorm(v)); }
+void typePoint(Editor* ed, const RectDef& b, int k, double now, double at)
+{
+    Core* p = ed->plugin; double v = 0; if (!typeNumber(ed, b, now, p->limitTempo(0), p->limitTempo(1e6), v)) return;
+    Lock lk(p->lock); if (!p->tempoFree(k) || p->grid.tempo[(size_t)k].at != at || p->busy.load() || std::fabs(v - now) < 0.001) return; p->remember(); p->setTempoBpm(k, v); redraw(ed);
 }
 
 LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
@@ -962,7 +977,7 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             else if (ed->showBack) break;
             else if (ed->dragKnob >= 0) cur = IDC_SIZENS; else if (ed->dragPlay || (wave.hit(pt.x, pt.y) && pt.y < kLY)) cur = IDC_HAND; else if (ed->dragLoop) cur = ed->dragLoop == 4 ? IDC_HAND : IDC_SIZEWE; else if (ed->dragBeat >= 0) cur = IDC_SIZEWE; else if (ed->dragTempo >= 0) cur = ed->dragLine ? IDC_SIZENS : (ed->dragTempo ? IDC_SIZEALL : IDC_SIZEWE);
             else if (buttonAt(ed, pt.x, pt.y) >= 0) cur = IDC_HAND;
-            else if (wave.hit(pt.x, pt.y)) { Lock lk(ed->plugin->lock); if (ed->plugin->grid.valid() && !ed->map.empty()) { int tk; bool ln; if (pt.y < kWY) { const int l = loopAt(ed, pt.x); cur = l == 2 || l == 3 ? IDC_SIZEWE : IDC_HAND; } else if (tempoAt(ed, pt.x, pt.y, tk, ln)) cur = ln ? (lineBends(ed->plugin, tk) || lineMoves(ed->plugin, tk) ? IDC_SIZENS : IDC_HAND) : (tk ? IDC_SIZEALL : IDC_SIZEWE); else if (hitAt(ed, pt.x, pt.y) >= 0) cur = IDC_HAND; else if (!ed->synced && beatAt(ed, pt.x, 5) >= 0) cur = IDC_SIZEWE; } }
+            else if (wave.hit(pt.x, pt.y)) { Lock lk(ed->plugin->lock); if (ed->plugin->grid.valid() && !ed->map.empty()) { int tk; bool ln; if (pt.y < kWY) { const int l = loopAt(ed, pt.x); cur = l == 2 || l == 3 ? IDC_SIZEWE : IDC_HAND; } else if (tempoAt(ed, pt.x, pt.y, tk, ln)) cur = ln ? (lineBends(ed->plugin, tk) || lineMoves(ed->plugin, tk) ? IDC_SIZENS : IDC_HAND) : (tk ? IDC_SIZEALL : IDC_SIZEWE); else if (tagAt(ed, pt.x, pt.y)) cur = IDC_IBEAM; else if (hitAt(ed, pt.x, pt.y) >= 0) cur = IDC_HAND; else if (!ed->synced && beatAt(ed, pt.x, 5) >= 0) cur = IDC_SIZEWE; } }
             else if (bpmBox().hit(pt.x, pt.y)) cur = IDC_IBEAM;
             else if (knobAt(ed, pt.x, pt.y) >= 0) cur = IDC_SIZENS;
             else { Lock lk(ed->plugin->lock); if (rowAt(ed, pt.x, pt.y, col) >= 0 && col != kColRow) cur = IDC_HAND; }
@@ -986,6 +1001,10 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         const int b = buttonAt(ed, x, y); if (b >= 0) { pressButton(ed, ed->buttons[(size_t)b].act); return 0; }
         const RectDef over = { kX0, kOY, kVW - 1, kOH - 1 }, wave = { kX0, kDY, kVW - 1, kDH - 1 };
         if (over.hit(x, y)) { ed->panOver = true; const double at = (x - kX0) / kVW * ed->mapLen; ed->from = at - ed->perPx * kVW * 0.5; seekView(ed, at); SetCapture(hwnd); redraw(ed); return 0; }
+        if (wave.hit(x, y) && y >= kWY) {      // BPM-rutorna i vågformen (utan lås medan man skriver)
+            int tag = 0, k = -1; bool ln = false; RectDef r = { 0, 0, 0, 0 }; double now = 0, at = 0; { Lock lk(p->lock); if (p->grid.valid() && !ed->map.empty() && !(tempoAt(ed, x, y, k, ln) && !ln)) tag = tagAt(ed, x, y); if (tag) { const TempoScale sc = tempoScale(ed); k = ed->selTempo; r = tag == 1 ? songTag(ed, sc) : pointTag(ed, sc, k); if (tag == 2) { now = p->tempoBpm(k); at = p->grid.tempo[(size_t)k].at; } } }
+            if (tag) { if (dbl && !p->busy.load()) { if (tag == 1) typeBpm(ed, r); else typePoint(ed, r, k, now, at); } return 0; }
+        }
         if (wave.hit(x, y)) {
             Lock lk(p->lock); if (!p->grid.valid() || ed->map.empty()) return 0; const bool busy = p->busy.load();
             if (y < kLY) { if (dbl) { seekView(ed, playSnap(ed, x)); if (p->playing.load()) p->startPlay(); else if (!p->tracks.empty()) ed->wantPlay = true; } else { ed->dragPlayAt = playSnap(ed, x); ed->dragPlay = true; SetCapture(hwnd); } redraw(ed); return 0; }
@@ -1015,7 +1034,7 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             if (bt >= 0) { ed->selBeat = bt; ed->selTempo = -1; if (!ed->synced && !busy && !dbl) { ed->dragBeat = bt; ed->dragMoved = false; ed->panX = x; ed->selSrc = p->grid.beats[(size_t)bt].src; SetCapture(hwnd); } redraw(ed); return 0; }
             ed->pan = true; ed->dragMoved = false; ed->panX = x; ed->panFrom = ed->from; SetCapture(hwnd); return 0;
         }
-        if (bpmBox().hit(x, y)) { if (!dbl) typeBpm(ed); return 0; }
+        if (bpmBox().hit(x, y)) { if (!dbl) typeBpm(ed, bpmBox()); return 0; }
         const int k = knobAt(ed, x, y);
         if (k >= 0) {
             const int prm = ed->knobs[(size_t)k].param; if (dbl) { double d = defaultParam(prm); if (prm == kParamBpm && p->grid.valid()) d = bpmNorm(std::floor(stats(p->grid).avg + 0.5)); setParamOnce(ed, prm, (float)d); return 0; }
@@ -1030,7 +1049,7 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         return 0;
     case WM_MOUSEMOVE: {
         if (!ed) return 0;
-        if (!ed->tracking) {   // Windows 7 skickar mushjulet till fönstret som har fokus: ta fokus medan musen är här
+        if (!ed->tracking && !GetDlgItem(hwnd, 77)) {   // Windows 7 skickar mushjulet till fönstret som har fokus: ta fokus medan musen är här
             HWND f = GetFocus(); if (f != hwnd) { ed->prevFocus = f; SetFocus(hwnd); }
             TRACKMOUSEEVENT t = {}; t.cbSize = sizeof t; t.dwFlags = TME_LEAVE; t.hwndTrack = hwnd; if (TrackMouseEvent(&t)) ed->tracking = true;
         }
@@ -1053,7 +1072,7 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             if (!ed->dragMoved) { p->remember(); ed->dragMoved = true; }
             const double base = p->settings().bpm, dv = -dy / ed->dragPpb * (fine ? 0.1 : 1.0); auto snap = [&](double b) { return fine ? b : (std::fabs(b - base) < 0.11 ? base : std::floor(b * 5 + 0.5) / 5); };
             if (ed->dragBend) {      // linjen följer musen. Nästan rak = rak
-                const double v0 = p->tempoBpm(tk), v1 = p->tempoBpm(tk + 1); if (std::fabs(v1 - v0) < 1e-6) return 0; double c = curveThrough(ed->dragU, (ed->dragAt0 + dv - v0) / (v1 - v0)); if (!fine && std::fabs(curveShape(ed->dragU, c) - ed->dragU) * std::fabs(v1 - v0) * ed->dragPpb < 3) c = 0; p->setTempoCurve(tk, c);
+                const double v0 = p->tempoBpm(tk), v1 = p->tempoBpm(tk + 1); if (std::fabs(v1 - v0) < 1e-6) return 0; double c = curveThrough(ed->dragU, (ed->dragAt0 + dv - v0) / (v1 - v0)); if (!fine && std::fabs(curveShape(ed->dragU, c) - ed->dragU) * std::fabs(v1 - v0) * ed->dragPpb < 6) c = 0; p->setTempoCurve(tk, c);
             }
             else if (ed->dragLine) { const bool a = p->tempoFree(tk), z = p->tempoFree(tk + 1); const double r0 = a ? ed->dragBpm0 : ed->dragBpm1, mv = snap(r0 + dv) - r0; if (a) p->setTempoBpm(tk, ed->dragBpm0 + mv); if (z) p->setTempoBpm(tk + 1, ed->dragBpm1 + mv); }
             else { if (ed->dragV) p->setTempoBpm(tk, snap(ed->dragBpm0 + dv)); if (ed->dragH) { double at = beatAtX(ed, mx) + ed->dragAt0; if (GetKeyState(VK_MENU) >= 0) at = std::floor(at * 2 + 0.5) / 2; p->moveTempoPoint(tk, at); } }

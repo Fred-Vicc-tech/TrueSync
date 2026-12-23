@@ -1,5 +1,12 @@
 # Ändringar
 
+## v1.4 (2026-12-23)
+- Tempolinjen syns alltid. Dubbelklick på den lägger till en punkt på närmaste 1/8, dubbelklick på en punkt tar bort den. Drar man i linjen mellan två punkter med olika BPM blir den en kurva.
+- Beginning, Last start, PLAY och STOP. Loopraden under taktnumren (hela takter, bara för PLAY).
+- Mushjulet zoomar alltid runt markören. Vyn följer PLAY-strecket bara när det syns i den vy man valt.
+- ADD, DELETE och TEMPO är borttagna. AUTO under GRID heter FIND BEATS. Spårens knapp visar metoden, till exempel AUTO: SMOOTH.
+- Förslagen i översikten visar trummisens BPM. Projekt och mallar från tidigare versioner öppnas som förut.
+
 ## v1.3 (2026-12-23)
 - LOAD MASTER (trumspåret) och LOAD SLAVE: alla spår följer mastern och räknas om av sig själva i bakgrunden.
 - PLAY spelar alla spår tillsammans, med S och M på varje rad.

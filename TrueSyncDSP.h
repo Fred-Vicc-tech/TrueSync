@@ -182,23 +182,26 @@ struct Fft
 enum BeatKind { kFound = 0, kEstimated = 1, kUser = 2 };
 struct Beat { double src; int kind; };
 struct Hit { double src; float strength; int fix; };       // fix = rättas helt (klickad)
-// TEMPO: en tempoändring med fria punkter. at = taktslag räknat från ettan (grid.one), så att punkterna följer musiken när griden ändras.
-// bpm 0 = låtens fasta BPM. Första punkten ligger alltid där. Den sista också, utom när låten ska sluta i ett annat tempo.
-// Raka linjer mellan punkterna, som i en BPM-automation; två punkter på samma ställe ger ett tvärt hopp.
+// Tempolinjen: fria punkter genom hela låten. at = taktslag räknat från ettan (grid.one), så att punkterna följer musiken när griden ändras.
+// bpm 0 = låtens fasta BPM. Den första punkten ligger alltid där: allt före den går i låtens BPM. Efter den sista punkten går linjen rakt fram.
+// Två punkter på samma ställe ger ett tvärt hopp. curve = linjens böjning fram till nästa punkt, 0 = rak.
 // base = låtens BPM när punkten ställdes. Ändras låtens BPM följer punkten med lika mycket, till närmaste steg om 0,20.
+const double kCurveMax = 8.0;
 struct TempoPoint
 {
-    double at, bpm, base = 0;
+    double at, bpm, base = 0, curve = 0;
     double value(double song) const { if (bpm <= 0) return song; if (base <= 0 || std::fabs(song - base) < 0.005) return bpm; return clampd(std::floor((bpm + song - base) * 5 + 0.5) / 5, 10.0, 1000.0); }
 };
-struct TempoChange { std::vector<TempoPoint> p; bool open() const { return p.back().bpm > 0; } };
+// Kurvans form, 0 till 1. En bit av kurvan har samma form (böjningen gånger bitens längd), så en ny punkt på den ändrar inget.
+inline double curveShape(double u, double k) { return std::fabs(k) < 1e-6 ? u : (1 - std::exp(-k * u)) / (1 - std::exp(-k)); }
+inline double curveThrough(double u, double y) { u = clampd(u, 0.02, 0.98); double a = -kCurveMax, b = kCurveMax; for (int i = 0; i < 40; ++i) { const double m = 0.5 * (a + b); if (curveShape(u, m) < y) a = m; else b = m; } return std::floor((a + b) * 500 + 0.5) / 1000; }
 struct Grid
 {
     std::vector<Beat> beats; std::vector<Hit> hits;
     std::vector<double> guards;  // alla anslag, även flams: där läggs inga skarvar
     int one = 0;                 // ett taktslag som är en etta
     long long length = 0;        // trumspårets längd
-    std::vector<TempoChange> tempo;   // i tidsordning, utan överlapp
+    std::vector<TempoPoint> tempo;    // tempolinjens punkter i tidsordning
     bool valid() const { return beats.size() >= 2; }
 };
 struct Settings { double bpm = 120; double tighten = 0; double humanizeMs = 0; int beatsPerBar = 4; };
@@ -525,7 +528,7 @@ inline double refBeat(const Grid& g, const Settings& s)
     const double startBeat = i0 + (0.0 - g.beats[i0].src) / (g.beats[i0 + 1].src - g.beats[i0].src);
     return phase + bar * std::floor((startBeat + 0.005 * s.bpm / 60 - phase) / bar);
 }
-// Tiden (i samplingar) för ett taktslag räknat från filens början, med tempoändringarna. Tempot är linjärt i taktslag mellan punkterna.
+// Tiden (i samplingar) för ett taktslag räknat från filens början, med tempolinjen. Tempot är linjärt i taktslag mellan punkterna; en kurva är 128 korta raka bitar.
 struct TempoMap
 {
     struct P { double beat, bpm, t; }; std::vector<P> p; double base;
@@ -534,12 +537,17 @@ struct TempoMap
     {
         const double o = g.one - refBeat(g, s); double b = 0, v = base, t = 0;
         auto add = [&](double x, double w) { x = std::max(x, b); t += span(x - b, v, w); b = x; v = w; p.push_back({ b, v, t }); };
-        for (const TempoChange& c : g.tempo) { if (c.p.back().at + o <= 0 && !c.open()) continue; for (const TempoPoint& q : c.p) add(q.at + o, q.value(base)); }
+        for (size_t i = 0; i < g.tempo.size(); ++i) {
+            const TempoPoint& q = g.tempo[i]; const double w = q.value(base);
+            if (i) { const TempoPoint& l = g.tempo[i - 1]; const double v0 = l.value(base); if (l.curve != 0 && q.at > l.at && std::fabs(w - v0) > 1e-6) for (int k = 1; k < 128; ++k) add(l.at + (q.at - l.at) * k / 128 + o, v0 + (w - v0) * curveShape(k / 128.0, l.curve)); }
+            add(q.at + o, w);
+        }
     }
     double at(double beat) const
     {
         double b = 0, v = base, t = 0; if (beat <= 0) return beat * 60 / base * kRate;
-        for (const P& q : p) { if (beat < q.beat) { const double w = v + (q.bpm - v) * (beat - b) / (q.beat - b); return (t + span(beat - b, v, w)) * kRate; } b = q.beat; v = q.bpm; t = q.t; }
+        const size_t i = (size_t)(std::upper_bound(p.begin(), p.end(), beat, [](double x, const P& q) { return x < q.beat; }) - p.begin()); if (i) { b = p[i - 1].beat; v = p[i - 1].bpm; t = p[i - 1].t; }
+        if (i < p.size()) { const double w = v + (p[i].bpm - v) * (beat - b) / (p[i].beat - b); return (t + span(beat - b, v, w)) * kRate; }
         return (t + (beat - b) * 60 / v) * kRate;
     }
 };

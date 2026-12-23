@@ -281,7 +281,7 @@ BEGIN_FACTORY_DEF("2F Productions", "https://2f.se", "mailto:info@2f.se")
                "TrueSync",
                0,
                "Fx|Tools",
-               "1.4.1",
+               "1.5.0",
                kVstVersionString,
                TrueSyncVst3::createInstance)
 

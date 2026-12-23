@@ -1,5 +1,11 @@
 # Ändringar
 
+## v1.5 (2026-12-23)
+- Småslagen: klick på en triangel ger en kort linje som kan dras dit slaget ska. Dubbelklick tar bort den. Slag utan triangel läggs till med dubbelklick. RESET HITS tar bort alla rättningar.
+- 1/4, 1/8 eller 1/16 på varje slave: hur små slag spåret följer när de rättas. Äldre projekt med rättade slag öppnas med 1/16, som förut.
+- REDO, Ctrl+Z och Ctrl+Y. Förra versionen av varje spår sparas, så att UNDO och REDO byter ljud direkt. UNDO av x2, /2 och FIND BEATS tar också tillbaka BPM.
+- Beginning och Last start spelar direkt. LOAD MASTER och LOAD SLAVE läser alltid in filen på nytt.
+
 ## v1.4.1 (2026-12-23)
 - BPM-rutan: det gamla talet är alltid markerat och ersätts när man skriver, även efter dubbelklick. Skrivandet avbryts inte när musen flyttas. Orimliga tal ger ett meddelande.
 - Dubbelklick i BPM-rutorna på tempolinjen: skriv in låtens BPM, eller den valda punktens, med två decimaler.

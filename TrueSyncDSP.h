@@ -181,7 +181,7 @@ struct Fft
 // ---------------------------------------------------------------------------
 enum BeatKind { kFound = 0, kEstimated = 1, kUser = 2 };
 struct Beat { double src; int kind; };
-struct Hit { double src; float strength; int fix; };       // fix = rättas helt (klickad)
+struct Hit { double src; float strength; int fix; double move = 0; };       // fix 1 = exakt på närmaste 16-del, 2 = flyttat move samplingar (i originalets tid)
 // Tempolinjen: fria punkter genom hela låten. at = taktslag räknat från ettan (grid.one), så att punkterna följer musiken när griden ändras.
 // bpm 0 = låtens fasta BPM. Den första punkten ligger alltid där: allt före den går i låtens BPM. Efter den sista punkten går linjen rakt fram.
 // Två punkter på samma ställe ger ett tvärt hopp. curve = linjens böjning fram till nästa punkt, 0 = rak.
@@ -204,7 +204,7 @@ struct Grid
     std::vector<TempoPoint> tempo;    // tempolinjens punkter i tidsordning
     bool valid() const { return beats.size() >= 2; }
 };
-struct Settings { double bpm = 120; double tighten = 0; double humanizeMs = 0; int beatsPerBar = 4; };
+struct Settings { double bpm = 120; double tighten = 0; double humanizeMs = 0; int beatsPerBar = 4; int level = 16; };      // level: hur små slag spåret följer när de rättas (4 = bara taktslagen, 8, 16)
 
 struct Splice { long long dst; int fade; int from, to; };  // ut[n] = in[n - from] -> in[n - to]
 struct Anchor { double src, dst; bool beat; };
@@ -520,6 +520,11 @@ inline bool offGrid(const Grid& g, const Hit& h, int& beat, double& f, double& q
     return k >= 1 && k <= 3;
 }
 
+// Gäller rättningen av slaget för ett spår som följer level?
+inline bool follows(double q, int level) { return level >= 16 || (level == 8 && std::fabs(q - 0.5) < 0.01); }
+// Dit ett rättat slag ska, i originalets tid
+inline double hitTarget(const Grid& g, const Hit& h) { int b; double f, q, ms; if (!h.fix || !offGrid(g, h, b, f, q, ms)) return h.src; return h.fix == 2 ? h.src + h.move : g.beats[b].src + q * (g.beats[b + 1].src - g.beats[b].src); }
+
 // Taktslaget (index i beats) som får tiden 0: den sista ettan som ligger före, eller högst 5 ms efter, filens början
 inline double refBeat(const Grid& g, const Settings& s)
 {
@@ -584,15 +589,15 @@ inline std::vector<Anchor> makeAnchors(const Grid& g, const Settings& s)
         out.push_back({ g.beats[i].src, t[i], true });
         if (i + 1 >= n) break;
         const double a = g.beats[i].src, len = g.beats[i + 1].src - a, dl = t[i + 1] - t[i], lim = (1.0 - clampd(s.tighten, 0, 1)) / 8.0;
-        while (h < g.hits.size() && g.hits[h].src <= a) ++h;
+        while (h < g.hits.size() && g.hits[h].src <= a) ++h; bool moved = false;      // slaget före är rättat för hand
         for (size_t k = h; k < g.hits.size() && g.hits[k].src < a + len; ++k) {
             const Hit& hh = g.hits[k]; int bi; double f, q, ms;
             if (hh.src - out.back().src < 0.030 * kRate || a + len - hh.src < 0.030 * kRate) continue;       // flams följer med slaget före
             const bool mid = offGrid(g, hh, bi, f, q, ms); if (!mid) f = (hh.src - a) / len;
-            double ft = f; if (mid) { const double L = hh.fix ? 0.0 : lim; if (std::fabs(f - q) > L) ft = q + (f > q ? L : -L); }
+            const bool on = mid && follows(q, s.level), own = on && hh.fix; double ft = f; if (own && hh.fix == 2) ft = clampd((hh.src + hh.move - a) / len, 0.02, 0.98); else if (on) { const double L = hh.fix ? 0.0 : lim; if (std::fabs(f - q) > L) ft = q + (f > q ? L : -L); }
             const double d = t[i] + ft * dl, rr = (d - out.back().dst) / (hh.src - out.back().src), rn = (t[i + 1] - d) / (a + len - hh.src), base = dl / len;
-            if (rr < 0.5 * base || rr > 2.0 * base || rn < 0.4 * base) continue;
-            out.push_back({ hh.src, d, false });
+            const bool loose = own || moved; if (rr < (loose ? 0.2 : 0.5) * base || (rr > 2.0 * base && !loose) || rn < (loose ? 0.2 : 0.4) * base) continue;
+            out.push_back({ hh.src, d, false }); moved = own;
         }
     }
     return out;

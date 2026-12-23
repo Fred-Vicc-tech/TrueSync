@@ -1,5 +1,11 @@
 # Ändringar
 
+## v1.3 (2026-12-23)
+- LOAD MASTER (trumspåret) och LOAD SLAVE: alla spår följer mastern och räknas om av sig själva i bakgrunden.
+- PLAY spelar alla spår tillsammans, med S och M på varje rad.
+- EXPORT sparar alla spår på en gång på skrivbordet: BPM i filnamnen, lika långa, samma nivåändring för alla.
+- BPM kan skrivas in. TEMPO-punkterna följer låtens BPM i steg om 0,20.
+
 ## v1.2 (2026-12-23)
 - TEMPO har fria punkter: dubbelklick lägger till eller tar bort, varje punkt har eget BPM som visas när man pekar på den.
 - PLAY flyttas i raden med taktnumren (klicka, dra eller dubbelklicka för att spela därifrån). Klick i vågformen fungerar även när hela låten syns.

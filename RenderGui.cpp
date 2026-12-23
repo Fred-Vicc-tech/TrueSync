@@ -15,10 +15,10 @@ int main()
     RenderView v; v.hoverX = 300; v.hoverY = 109; ok &= editorRenderPng(c.get(), L"TrueSync_song.png", v);
     { int b = 0; while (c->grid.beats[(size_t)b].src < 30 * kRate) ++b; c->moveBeat(b, c->grid.beats[(size_t)b].src + 900); for (size_t i = 0; i < c->grid.hits.size(); ++i) { int q; double f, k, ms; if (c->grid.hits[i].src > 31 * kRate && offGrid(c->grid, c->grid.hits[i], q, f, k, ms)) { c->grid.hits[i].src += 1000; c->toggleHit((int)i + 4); break; } }
       v.hoverX = 262; v.hoverY = 545; v.from = 29 * kRate; v.perPixel = 5 * kRate / 1204; v.select = b; ok &= editorRenderPng(c.get(), L"TrueSync_edit.png", v); }
-    c->setParam(kParamHumanize, 0.3f); c->setParam(kParamTighten, 0.5f); c->cycleMode(3); c->cycleMode(3); c->applyAll(); c->waitForWork(); c->setParam(kParamSynced, 1); c->selected = 1;
+    c->setParam(kParamHumanize, 0.3f); c->setParam(kParamTighten, 0.5f); c->cycleMode(3); c->cycleMode(3); c->toggleMute(2); c->setParam(kParamSynced, 1); for (int i = 0; i < 9000 && !c->allSynced(); ++i) { c->pumpSync(false); std::this_thread::sleep_for(std::chrono::milliseconds(5)); } c->pumpSync(false);
     v.hoverX = 1120; v.hoverY = 471; v.select = -1; ok &= editorRenderPng(c.get(), L"TrueSync_synced.png", v);
     c->setParam(kParamSynced, 0); c->setParam(kParamHumanize, 0); c->setParam(kParamTighten, 0); { const double o = refBeat(c->grid, c->settings()) - c->grid.one; const int i = c->addTempo(80 + o, 108 + o, 116.4); c->addTempoPoint(i, 1, 94 + o, 114.2); RenderView q; q.tempo = i; q.hoverX = 726; q.hoverY = 334; q.from = c->srcOfBeat(c->grid, 75 + o); q.perPixel = 19 * kRate / 1204; ok &= i >= 0 && editorRenderPng(c.get(), L"TrueSync_tempo.png", q); }
     RenderView b; b.backLang = 0; ok &= editorRenderPng(c.get(), L"TrueSync_back_eng.png", b); b.backLang = 1; ok &= editorRenderPng(c.get(), L"TrueSync_back_swe.png", b);
-    for (int i = 0; i < 6; ++i) { removeFile(std::string("demo") + kSlash + nm[i] + ".wav"); removeFile(c->outFolder + kSlash + nm[i] + ".wav"); }   // bara bilderna sparas
+    for (int i = 0; i < 6; ++i) { removeFile(std::string("demo") + kSlash + nm[i] + ".wav"); }   // bara bilderna sparas
     std::printf("render %s\n", ok ? "ok" : "FAILED"); return ok ? 0 : 1;
 }

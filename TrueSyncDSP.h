@@ -127,16 +127,16 @@ inline AudioPtr decodeAudioFile(const unsigned char* d, size_t n)
 }
 
 // 44,1 kHz, 24 bitar. gain används bara om ljudet annars skulle gå över 0 dB.
-inline std::vector<unsigned char> encodeWav24(const Audio& a, double gain)
+inline std::vector<unsigned char> encodeWav24(const Audio& a, double gain, long long length = 0)      // length > ljudet: fylls ut med tystnad
 {
-    const int ch = a.channels; const size_t n = a.l.size(), bytes = n * 3 * ch, pad = bytes & 1;
+    const int ch = a.channels; const size_t have = a.l.size(), n = std::max(have, (size_t)std::max(0LL, length)), bytes = n * 3 * ch, pad = bytes & 1;
     std::vector<unsigned char> o; o.reserve(44 + bytes + pad);
     auto le = [&](uint32_t v, int k) { for (int i = 0; i < k; ++i) o.push_back((unsigned char)(v >> (8 * i))); };
     auto tag = [&](const char* t) { o.insert(o.end(), t, t + 4); };
     tag("RIFF"); le((uint32_t)(36 + bytes + pad), 4); tag("WAVE"); tag("fmt "); le(16, 4); le(1, 2); le(ch, 2); le(44100, 4); le(44100 * 3 * ch, 4); le(3 * ch, 2); le(24, 2);
     tag("data"); le((uint32_t)bytes, 4);
     for (size_t i = 0; i < n; ++i) for (int c = 0; c < ch; ++c) {
-        const double v = std::floor((c ? a.r[i] : a.l[i]) * gain * 8388608.0 + 0.5);
+        const double v = std::floor((i < have ? (c ? a.r[i] : a.l[i]) : 0.0f) * gain * 8388608.0 + 0.5);
         le((uint32_t)(int32_t)clampd(v, -8388608.0, 8388607.0), 3);
     }
     if (pad) o.push_back(0);
@@ -185,7 +185,12 @@ struct Hit { double src; float strength; int fix; };       // fix = rättas helt
 // TEMPO: en tempoändring med fria punkter. at = taktslag räknat från ettan (grid.one), så att punkterna följer musiken när griden ändras.
 // bpm 0 = låtens fasta BPM. Första punkten ligger alltid där. Den sista också, utom när låten ska sluta i ett annat tempo.
 // Raka linjer mellan punkterna, som i en BPM-automation; två punkter på samma ställe ger ett tvärt hopp.
-struct TempoPoint { double at, bpm; };
+// base = låtens BPM när punkten ställdes. Ändras låtens BPM följer punkten med lika mycket, till närmaste steg om 0,20.
+struct TempoPoint
+{
+    double at, bpm, base = 0;
+    double value(double song) const { if (bpm <= 0) return song; if (base <= 0 || std::fabs(song - base) < 0.005) return bpm; return clampd(std::floor((bpm + song - base) * 5 + 0.5) / 5, 10.0, 1000.0); }
+};
 struct TempoChange { std::vector<TempoPoint> p; bool open() const { return p.back().bpm > 0; } };
 struct Grid
 {
@@ -529,7 +534,7 @@ struct TempoMap
     {
         const double o = g.one - refBeat(g, s); double b = 0, v = base, t = 0;
         auto add = [&](double x, double w) { x = std::max(x, b); t += span(x - b, v, w); b = x; v = w; p.push_back({ b, v, t }); };
-        for (const TempoChange& c : g.tempo) { if (c.p.back().at + o <= 0 && !c.open()) continue; for (const TempoPoint& q : c.p) add(q.at + o, q.bpm > 0 ? q.bpm : base); }
+        for (const TempoChange& c : g.tempo) { if (c.p.back().at + o <= 0 && !c.open()) continue; for (const TempoPoint& q : c.p) add(q.at + o, q.value(base)); }
     }
     double at(double beat) const
     {

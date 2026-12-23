@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(TrueSync VERSION 1.2.0 LANGUAGES CXX C)
+project(TrueSync VERSION 1.3.0 LANGUAGES CXX C)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -19,7 +19,7 @@ endif()
 if(WIN32)
     add_compile_definitions(_WIN32_WINNT=0x0601 WINVER=0x0601 NOMINMAX _CRT_SECURE_NO_WARNINGS)
     set(TRUESYNC_EDITOR_SOURCES TrueSyncEditor.cpp Manual.h)
-    set(TRUESYNC_EDITOR_LIBS gdiplus user32 gdi32 shell32 comdlg32)
+    set(TRUESYNC_EDITOR_LIBS gdiplus user32 gdi32 shell32 comdlg32 ole32)
 endif()
 
 # --- VST2-pluginet (bara på Windows) ---------------------------------------

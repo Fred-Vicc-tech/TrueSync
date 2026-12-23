@@ -182,12 +182,16 @@ struct Fft
 enum BeatKind { kFound = 0, kEstimated = 1, kUser = 2 };
 struct Beat { double src; int kind; };
 struct Hit { double src; float strength; int fix; };       // fix = rättas helt (klickad)
+// TEMPO: en tempoändring. at = fyra punkter i taktslag räknat från ettan (grid.one), så att de följer musiken när griden ändras.
+// Punkt 1 och 4 ligger på låtens fasta BPM, 2 och 3 på bpm; raka linjer mellan punkterna, som i en BPM-automation.
+struct TempoChange { double at[4]; double bpm; };
 struct Grid
 {
     std::vector<Beat> beats; std::vector<Hit> hits;
     std::vector<double> guards;  // alla anslag, även flams: där läggs inga skarvar
     int one = 0;                 // ett taktslag som är en etta
     long long length = 0;        // trumspårets längd
+    std::vector<TempoChange> tempo;   // i tidsordning, utan överlapp
     bool valid() const { return beats.size() >= 2; }
 };
 struct Settings { double bpm = 120; double tighten = 0; double humanizeMs = 0; int beatsPerBar = 4; };
@@ -506,19 +510,60 @@ inline bool offGrid(const Grid& g, const Hit& h, int& beat, double& f, double& q
     return k >= 1 && k <= 3;
 }
 
+// Taktslaget (index i beats) som får tiden 0: den sista ettan som ligger före, eller högst 5 ms efter, filens början
+inline double refBeat(const Grid& g, const Settings& s)
+{
+    const int bar = std::max(1, s.beatsPerBar), n = (int)g.beats.size(), phase = ((g.one % bar) + bar) % bar; if (n < 2) return 0;
+    int i0 = 0; while (i0 + 1 < n && g.beats[i0 + 1].src <= 0) ++i0; i0 = std::min(i0, n - 2);
+    const double startBeat = i0 + (0.0 - g.beats[i0].src) / (g.beats[i0 + 1].src - g.beats[i0].src);
+    return phase + bar * std::floor((startBeat + 0.005 * s.bpm / 60 - phase) / bar);
+}
+// Tiden (i samplingar) för ett taktslag räknat från filens början, med tempoändringarna. Tempot är linjärt i taktslag mellan punkterna.
+struct TempoMap
+{
+    struct P { double beat, bpm, t; }; std::vector<P> p; double base;
+    static double span(double beats, double v0, double v1) { return beats <= 0 ? 0 : (std::fabs(v1 - v0) < 1e-6 ? beats * 60 / v0 : 60 * beats / (v1 - v0) * std::log(v1 / v0)); }
+    TempoMap(const Grid& g, const Settings& s) : base(s.bpm)
+    {
+        const double o = g.one - refBeat(g, s); double b = 0, v = base, t = 0;
+        auto add = [&](double x, double w) { x = std::max(x, b); t += span(x - b, v, w); b = x; v = w; p.push_back({ b, v, t }); };
+        for (const TempoChange& c : g.tempo) { if (c.at[3] + o <= 0) continue; add(c.at[0] + o, base); add(c.at[1] + o, c.bpm); add(c.at[2] + o, c.bpm); add(c.at[3] + o, base); }
+    }
+    double at(double beat) const
+    {
+        double b = 0, v = base, t = 0; if (beat <= 0) return beat * 60 / base * kRate;
+        for (const P& q : p) { if (beat < q.beat) { const double w = v + (q.bpm - v) * (beat - b) / (q.beat - b); return (t + span(beat - b, v, w)) * kRate; } b = q.beat; v = q.bpm; t = q.t; }
+        return (t + (beat - b) * 60 / v) * kRate;
+    }
+};
+
+// Förslag: partier på minst fyra takter där trummisens tempo klart och varaktigt avviker minst 2 BPM, och sedan går tillbaka
+struct Suggestion { double from, to, bpm; };             // taktslag räknat från ettan
+inline std::vector<Suggestion> suggestTempo(const Grid& g, int bar)
+{
+    std::vector<Suggestion> out; const std::vector<Beat>& b = g.beats; int a = -1, z = -1; for (int i = 0; i < (int)b.size(); ++i) if (b[i].kind != kEstimated) { if (a < 0) a = i; z = i; }
+    if (a < 0 || bar < 1) return out; while ((((a - g.one) % bar) + bar) % bar) ++a;
+    std::vector<double> v; for (int i = a; i + bar <= z; i += bar) v.push_back(60 * kRate * bar / (b[i + bar].src - b[i].src)); const int n = (int)v.size(); if (n < 16) return out;
+    std::vector<double> d; for (int i = 1; i < n; ++i) d.push_back(std::fabs(v[i] - v[i - 1])); std::nth_element(d.begin(), d.begin() + d.size() / 2, d.end()); const double sg = std::max(0.15, d[d.size() / 2] / 0.6745 / std::sqrt(2.0)), pen = 18 * sg * sg;
+    std::vector<double> c(n + 1, 0.0), c2(n + 1, 0.0), F(n + 1, 1e18); std::vector<int> P(n + 1, 0); for (int i = 0; i < n; ++i) { c[i + 1] = c[i] + v[i]; c2[i + 1] = c2[i] + v[i] * v[i]; } F[0] = 0;
+    for (int j = 4; j <= n; ++j) for (int i = 0; i + 4 <= j; ++i) if (F[i] < 1e17) { const double m = c[j] - c[i], e = c2[j] - c2[i] - m * m / (j - i) + pen + F[i]; if (e < F[j]) { F[j] = e; P[j] = i; } }
+    struct S { int i, j; double v; }; std::vector<S> sg_; for (int j = n; j > 0; j = P[j]) { sg_.push_back({ P[j], j, 60 * kRate * bar * (j - P[j]) / (b[a + bar * j].src - b[a + bar * P[j]].src) }); if (P[j] == 0) break; } std::reverse(sg_.begin(), sg_.end());
+    std::vector<double> all; for (const S& q : sg_) all.insert(all.end(), q.j - q.i, q.v); std::sort(all.begin(), all.end()); const double mid = all[all.size() / 2];
+    for (size_t k = 1; k + 1 < sg_.size(); ++k) {
+        const S& q = sg_[k]; int est = 0; for (int i = a + bar * q.i; i < a + bar * q.j; ++i) est += b[i].kind == kEstimated;
+        if (std::fabs(q.v - mid) >= 2.0 && std::fabs(q.v - sg_[k - 1].v) >= 2.0 && std::fabs(q.v - sg_[k + 1].v) >= 2.0 && est * 3 < bar * (q.j - q.i)) out.push_back({ (double)(a + bar * q.i - g.one), (double)(a + bar * q.j - g.one), std::floor(q.v * 5 + 0.5) / 5 });
+    }
+    return out;
+}
+
 // --- Tidskartan: varje slag i originalet och var det ska ligga ---
 inline std::vector<Anchor> makeAnchors(const Grid& g, const Settings& s)
 {
     std::vector<Anchor> out; if (!g.valid()) return out;
-    const double T = 60.0 / s.bpm * kRate; const int bar = std::max(1, s.beatsPerBar), n = (int)g.beats.size();
+    const int n = (int)g.beats.size(); const double ref = refBeat(g, s); const TempoMap tm(g, s);
     // Filen börjar alltid på en taktstart: ettorna hamnar på hela takter räknat från filens början
-    int phase = ((g.one % bar) + bar) % bar;
-    int i0 = 0; while (i0 + 1 < n && g.beats[i0 + 1].src <= 0) ++i0;
-    const double startBeat = i0 + (0.0 - g.beats[i0].src) / (g.beats[i0 + 1].src - g.beats[i0].src);
-    // ref = taktslaget som får tiden 0: den sista ettan som ligger före (eller högst 5 ms efter) filens början
-    const double ref = phase + bar * std::floor((startBeat + 0.005 * kRate / T - phase) / bar);
     std::vector<double> t(n);
-    for (int i = 0; i < n; ++i) { t[i] = (i - ref) * T; double h = humanOffsetMs((long long)(i - (long long)ref), s.humanizeMs) * 1e-3 * kRate; if (t[i] + h < 0 && t[i] >= 0) h = 0; t[i] += h; }
+    for (int i = 0; i < n; ++i) { t[i] = tm.at(i - ref); double h = humanOffsetMs((long long)(i - (long long)ref), s.humanizeMs) * 1e-3 * kRate; if (t[i] + h < 0 && t[i] >= 0) h = 0; t[i] += h; }
     size_t h = 0;
     for (int i = 0; i < n; ++i) {
         out.push_back({ g.beats[i].src, t[i], true });

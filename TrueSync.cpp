@@ -23,7 +23,7 @@ using namespace truesync;
 namespace {
 
 const VstInt32 kUniqueId = ('T' << 24) | ('r' << 16) | ('S' << 8) | 'y';
-const VstInt32 kVersion = 1010;           // TrueSync 1.0.1
+const VstInt32 kVersion = 1100;           // TrueSync 1.1
 
 struct Plugin : Core
 {

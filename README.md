@@ -1,4 +1,4 @@
-# TrueSync v1.0.1 – Tempo Correction
+# TrueSync v1.1 – Tempo Correction
 
 VST2- och VST3-effekt (64-bit) för Windows 7 och senare. VST2 för Ableton Live 9.6, VST3 för Live 10+ och andra program.
 Byggd av 2F Productions (info@2f.se). Samma byggkedja som TrueTrigg: eget VST2-gränssnitt, CMake, GitHub Actions på

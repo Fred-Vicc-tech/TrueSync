@@ -1,5 +1,9 @@
 # Ändringar
 
+## v1.1 (2026-12-23)
+- TEMPO: egna tempoändringar med en linje i vågformen (steg om 0,2 BPM och 1/8), punkterna visas som takt.slag.16-del för tempoautomationen.
+- Svaga förslag i översikten där trummisen tydligt bytt tempo i minst fyra takter.
+
 ## v1.0.1 (2026-12-23)
 - Griden följer kicken: egen kickigenkänning som mäter anslaget mot kickens egen vågform. Hi-hat och virvel som börjar
   10-30 ms före kicken drar inte längre taktslaget fel (v1.0 gjorde ett riktigt trumspår ojämnare).
